@@ -4,6 +4,10 @@
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
  *
+ * Neu in v3.17:
+ *  - Die Finanzplan-Reiter heißen jetzt „Entnahmen Topf“ und „Einzahlungen Topf“ (neu: Reiter „Zusatzeinnahmen“).
+ *    Die Entnahmen-Abfrage findet den neuen Namen, der alte „Entnahmen“ wird weiter erkannt.
+ *
  * Neu in v3.16:
  *  - Neue Spalte J „Aus Topf“ (Kästchen, nur Typ Persönlich): Der Kauf wurde aus dem Topf bezahlt. Unabhängig vom
  *    Sonder-Haken (Spalte I). Features enthalten jetzt „topf“. Der Finanzplan liest die Spalte über einen eigenen
@@ -103,7 +107,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.16"
+  VERSION: "3.17"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -804,7 +808,9 @@ function buildPlanResponse() {
   };
 
   // Topf-Entnahmen der letzten 12 Monate
-  const eSheet = sh("Entnahmen");
+  const eSheet = (function () {
+    try { return sh("Entnahmen Topf"); } catch (e) { return sh("Entnahmen"); } // Reiter heißt seit Dez. 2026 „Entnahmen Topf“
+  })();
   const eLast = eSheet.getLastRow();
   const withdrawals = [];
   if (eLast >= 5) {
