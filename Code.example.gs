@@ -2,7 +2,12 @@
  * =========================================================================
  * Kostentracker Google Apps Script Backend  (v3.5 – Nov. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
- * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder
+ * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.16:
+ *  - Neue Spalte J „Aus Topf“ (Kästchen, nur Typ Persönlich): Der Kauf wurde aus dem Topf bezahlt. Unabhängig vom
+ *    Sonder-Haken (Spalte I). Features enthalten jetzt „topf“. Der Finanzplan liest die Spalte über einen eigenen
+ *    IMPORTRANGE (Blatt „Quelle Variable Kosten“, Spalte M).
  *
  * Neu in v3.15:
  *  - Fix: Die Reiter im Finanzplan haben jetzt Emojis vor dem Namen („🟠 Monate“, „🟢 Entnahmen“ …).
@@ -98,12 +103,12 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.14"
+  VERSION: "3.16"
 };
 
-const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9 };
-const NUM_COLS = 9;
-const FEATURES = ["special", "plan"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
+const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
+const NUM_COLS = 10;
+const FEATURES = ["special", "plan", "topf"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
 
 /* ------------------------------------------------------------------ */
 /*  Positions-Vereinheitlichung (identische Logik in app.js)           */
@@ -305,13 +310,14 @@ function validateEntry(data) {
       comment: String(data.comment || "").trim(),
       type: type,
       trip: trip,
-      special: type === "Persönlich" && parseBool(data.special)
+      special: type === "Persönlich" && parseBool(data.special),
+      topf: type === "Persönlich" && parseBool(data.topf)
     }
   };
 }
 
 function entryToRow(entry) {
-  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special];
+  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special, !!entry.topf];
 }
 
 /* ------------------------------------------------------------------ */
@@ -378,6 +384,8 @@ function formatRow(sheet, row) {
   // Kästchen in Spalte I nur für diese Zeile anlegen (Wert bleibt erhalten). So braucht das Blatt
   // keine vorab gezogenen Kästchen in leeren Zeilen.
   sheet.getRange(row, COL.SPECIAL).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  // Spalte J „Aus Topf“ (v3.15): ebenfalls Kästchen je Zeile
+  sheet.getRange(row, COL.TOPF).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
 }
 
 /** Letzte Zeile mit echtem Eintrag (Position oder Betrag in Spalte A/B); leere Kästchen-Zeilen zählen nicht. */
@@ -457,6 +465,10 @@ function handleUpdate(data) {
   if (incoming.special === undefined) {
     incoming.special = sheet.getRange(row, COL.SPECIAL).getValue();
   }
+  // Ältere App-Versionen kennen kein Topf-Feld: vorhandenen Haken beibehalten
+  if (incoming.topf === undefined) {
+    incoming.topf = sheet.getRange(row, COL.TOPF).getValue();
+  }
   const v = validateEntry(incoming);
   if (v.error) return { success: false, error: v.error };
   v.entry.id = target.id || nextId(sheet);
@@ -509,7 +521,8 @@ function buildDataResponse() {
       type: type,
       trip: type === "Reise" ? normalizeTrip(r[6]) : "",
       id: parseId(r[COL.ID - 1]) || null,
-      special: type === "Persönlich" && parseBool(r[COL.SPECIAL - 1])
+      special: type === "Persönlich" && parseBool(r[COL.SPECIAL - 1]),
+      topf: type === "Persönlich" && parseBool(r[COL.TOPF - 1])
     };
     entries.push(serializeEntry(entry, i + 2, tz));
 
@@ -603,7 +616,8 @@ function serializeEntry(entry, row, tz) {
     comment: entry.comment,
     type: entry.type,
     trip: entry.trip || "",
-    special: !!entry.special
+    special: !!entry.special,
+    topf: !!entry.topf
   };
 }
 

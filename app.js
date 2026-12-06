@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.16: Zweiter Haken „Aus Topf bezahlt“ (Spalte J im Sheet, nur Typ Persönlich), unabhängig von ⭐ Persönliche
+ *   Anschaffung; erscheint erst, wenn das Backend v3.16 läuft (features enthält "topf")
  * Neu in v3.14: Durchschnittsmonat mit Alltagspuffer, Anschaffungen (Ø 6 / 12 Monate) und Restpuffer – gleiche Zahlen
  *   und Namen wie im Dashboard Sascha; „Sonderausgabe“ heißt jetzt „Anschaffung“ (⭐ Persönliche Anschaffung)
  * Neu in v3.13: Finanzplan-Karte mit Block „Spielraum für Sonderausgaben“ (Ø 3 und 6 Monate, Puffer)
@@ -44,7 +46,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.14';
+const APP_VERSION = '3.16';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -118,8 +120,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const editComment = $('edit-comment');
   const editTripGroup = $('edit-trip-group');
   const editSpecialGroup = $('edit-special-group');
+  const editTopfGroup = $('edit-topf-group');
   const editSpecial = $('edit-special');
   const specialInput = $('special-input');
+  const topfInput = $('topf-input');
+  const editTopf = $('edit-topf');
   const editTrip = $('edit-trip');
   const editTripSelect = $('edit-trip-select');
   const editTypeTripOption = $('edit-type-trip');
@@ -469,6 +474,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function tripsEnabled() { return typeEnabled(TYPE_TRIP); }
   function sharedEnabled() { return typeEnabled(TYPE_SHARED); }
   // Läuft im Backend schon v3.5 (kennt Spalte I „Sonder“)?
+  // Läuft im Backend schon v3.16 (kennt Spalte J „Aus Topf“)?
+  function topfEnabled() {
+    return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('topf'));
+  }
   function specialEnabled() {
     return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('special'));
   }
@@ -553,6 +562,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('trips-enabled', on);
     document.body.classList.toggle('shared-enabled', sharedOn);
     document.body.classList.toggle('special-enabled', specialEnabled());
+    document.body.classList.toggle('topf-enabled', topfEnabled());
     // Reihenfolge im Bearbeiten-Dialog: Familie, Persönlich, Reise, Anschaffung
     editTypeTripOption.remove();
     editTypeSharedOption.remove();
@@ -865,6 +875,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (currentType === TYPE_TRIP) payload.trip = trip;
     const isSpecial = currentType === TYPE_PERSONAL && specialEnabled() && specialInput.checked;
     if (isSpecial) payload.special = true;
+    const isTopf = currentType === TYPE_PERSONAL && topfEnabled() && topfInput.checked;
+    if (isTopf) payload.topf = true;
 
     if (!navigator.onLine) {
       queueEntry(payload);
@@ -879,7 +891,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await apiPost(payload);
       if (result && result.success) {
         if (navigator.vibrate) navigator.vibrate([40, 50, 40]);
-        const label = isSpecial ? 'Persönliche Anschaffung gespeichert'
+        const label = isSpecial && isTopf ? 'Persönliche Anschaffung (aus Topf) gespeichert'
+          : isTopf ? 'Aus Topf bezahlt gespeichert'
+          : isSpecial ? 'Persönliche Anschaffung gespeichert'
           : currentType === TYPE_PERSONAL ? 'Persönlich gespeichert'
           : currentType === TYPE_TRIP ? `Reise ${trip}`
           : currentType === TYPE_SHARED ? 'Gemeinsam einmalig gespeichert' : 'Im Sheet gespeichert';
@@ -974,6 +988,7 @@ document.addEventListener('DOMContentLoaded', () => {
     positionInput.value = '';
     commentInput.value = '';
     specialInput.checked = false;
+    topfInput.checked = false;
     commentBox.classList.remove('open');
     commentIcon.textContent = '＋';
     syncChipSelection();
@@ -1028,7 +1043,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTrip = entry.type === TYPE_TRIP;
     const isShared = entry.type === TYPE_SHARED;
     const meta = [entry.paidBy];
-    if (personal) meta.push(entry.special ? 'Persönlich · ⭐ Anschaffung' : 'Persönlich');
+    if (personal) meta.push((entry.special ? 'Persönlich · ⭐ Anschaffung' : 'Persönlich') + (entry.topf ? ' · 🪣 aus Topf' : ''));
     if (isTrip) meta.push('✈️ ' + (entry.trip || 'Reise'));
     if (isShared) meta.push('🛋️ Gemeinsam einmalig (je 50 %)');
     if (entry.comment) meta.push(entry.comment);
@@ -1062,7 +1077,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderHistory() {
     const pending = offlineQueue.map(q => ({
       position: q.position, amount: q.amount, paidBy: q.paidBy, type: q.type || TYPE_FAMILY,
-      trip: q.trip || '', comment: q.comment, special: !!q.special, iso: germanToIso(q.date), pending: true
+      trip: q.trip || '', comment: q.comment, special: !!q.special, topf: !!q.topf, iso: germanToIso(q.date), pending: true
     })).filter(matchesFilter);
 
     if (!sheetData) {
@@ -1143,6 +1158,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? entry.type : TYPE_FAMILY;
     renderEditTripSelect(entry.trip || '');
     editSpecial.checked = !!entry.special;
+    editTopf.checked = !!entry.topf;
     updateEditTripGroup();
     editComment.value = entry.comment || '';
     editRowNote.textContent = entry.id ? `ID ${entry.id} · Zeile ${entry.row} im Sheet` : `Zeile ${entry.row} im Sheet`;
@@ -1154,6 +1170,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTrip = editType.value === TYPE_TRIP;
     editTripGroup.style.display = isTrip ? 'flex' : 'none';
     editSpecialGroup.style.display = editType.value === TYPE_PERSONAL && specialEnabled() ? 'flex' : 'none';
+    editTopfGroup.style.display = editType.value === TYPE_PERSONAL && topfEnabled() ? 'flex' : 'none';
     if (isTrip && editTripSelect.options.length <= 1) renderEditTripSelect(store.get('kostentracker_trip', '') || '');
   }
   editType.addEventListener('change', updateEditTripGroup);
@@ -1223,6 +1240,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       if (tripsEnabled()) entryBody.trip = editTripName;
       if (specialEnabled()) entryBody.special = editType.value === TYPE_PERSONAL && editSpecial.checked;
+      if (topfEnabled()) entryBody.topf = editType.value === TYPE_PERSONAL && editTopf.checked;
       const result = await apiPost({
         action: 'update',
         id: editingEntry.id || undefined,

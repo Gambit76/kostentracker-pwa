@@ -751,6 +751,8 @@
     /* ===== v3.5: Sonder-Haken (einmalige persönliche Sonderausgabe) ===== */
     .special-group { display: none; }
     body.mode-personal.special-enabled .special-group { display: flex; }
+    .topf-group { display: none; }
+    body.mode-personal.topf-enabled .topf-group { display: flex; }
     .special-check {
       display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
       background: var(--input); border: 1px solid var(--line);
@@ -759,6 +761,7 @@
     .special-check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--c-per); flex-shrink: 0; }
     .special-check small { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
     #edit-special-group { display: none; }
+    #edit-topf-group { display: none; }
 
     /* ===== v3.6: Finanzplan in der Übersicht ===== */
     .plan-section { display: flex; flex-direction: column; gap: 6px; }
@@ -938,6 +941,16 @@
             <input type="checkbox" id="special-input">
             <span>⭐ Persönliche Anschaffung
               <small>einmalig, z. B. Hanteln, Waage, großes Geschenk – zählt nicht zu „Persönlich laufend“</small>
+            </span>
+          </label>
+        </div>
+
+        <!-- Topf-Haken (nur bei Typ Persönlich, ab Backend v3.16) -->
+        <div class="form-group topf-group">
+          <label class="special-check" for="topf-input">
+            <input type="checkbox" id="topf-input">
+            <span>🪣 Aus Topf bezahlt
+              <small>Geld kommt aus dem Topf – zählt nicht zu „Persönlich laufend“ und nicht zum Alltagspuffer</small>
             </span>
           </label>
         </div>
@@ -1134,6 +1147,14 @@
           </span>
         </label>
       </div>
+      <div class="form-group" id="edit-topf-group">
+        <label class="special-check" for="edit-topf">
+          <input type="checkbox" id="edit-topf">
+          <span>🪣 Aus Topf bezahlt
+            <small>zählt nicht zu „Persönlich laufend“</small>
+          </span>
+        </label>
+      </div>
       <div class="form-group">
         <label for="edit-comment" class="field-label">Kommentar</label>
         <input type="text" id="edit-comment" class="text-input">
@@ -1212,7 +1233,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.14"></script>
+  <script src="app.js?v=3.16"></script>
 
 </body>
 </html>
