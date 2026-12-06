@@ -48,7 +48,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.17';
+const APP_VERSION = '3.18';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1520,7 +1520,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         ${m.zusatz ? `<div class="plan-section">
           <h4>Zusatzeinnahmen</h4>
-          <div class="sum-row"><span>Bonus, Steuer usw. (aufs Giro) <span class="muted-note">davon im Topf ${fmtEur(m.zusatzTopf || 0)}</span></span><span class="val">${fmtEur(m.zusatz)}</span></div>
+          <div class="sum-row"><span>Bonus, Steuer usw. (aufs Giro)</span><span class="val">${fmtEur(m.zusatz)}</span></div>
         </div>` : ''}
         <div class="plan-section">
           <h4>Deine Ausgaben</h4>

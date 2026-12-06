@@ -4,9 +4,12 @@
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
  *
+ * Neu in v3.19:
+ *  - Zusatzeinnahmen ohne „davon in den Topf“: Der Topf wird nur über „Einzahlungen Topf“ geführt.
+ *
  * Neu in v3.18:
- *  - Der Finanzplan liefert pro Monat auch Zusatzeinnahmen (gesamt, davon in den Topf) und „Aus Topf bezahlt“
- *    (Kategorie Rücklage) aus den Spalten R, S und U im Blatt Monate. Die App zeigt sie in der Karte „Finanzplan“.
+ *  - Der Finanzplan liefert pro Monat auch Zusatzeinnahmen (gesamt) und „Aus Topf bezahlt“
+ *    (Kategorie Rücklage) aus dem Blatt Monate. Die App zeigt sie in der Karte „Finanzplan“.
  *
  * Neu in v3.17:
  *  - Die Finanzplan-Reiter heißen jetzt „Entnahmen Topf“ und „Einzahlungen Topf“ (neu: Reiter „Zusatzeinnahmen“).
@@ -111,7 +114,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.18"
+  VERSION: "3.19"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -740,7 +743,7 @@ function buildPlanResponse() {
     gemeinsam: col("gem. sonderzahlungen", "gem. anschaffungen"), kleidung: col("kleidung"), bargeld: col("bargeld"),
     lebensmittel: col("lebensmittel"), etf: col("etf"), extra: col("extra-einzahlungen"),
     herkunft: col("herkunft"), sonder: col("persönlich sonderausgaben", "sonderausgaben"),
-    zusatz: col("zusatzeinnahmen gesamt"), zusatzTopf: col("davon in den topf"), topfBezahlt: col("aus topf bezahlt")
+    zusatz: col("zusatzeinnahmen gesamt"), topfBezahlt: col("aus topf bezahlt")
   };
   const now = new Date();
   const nowKey = Utilities.formatDate(now, tz, "yyyy-MM");
@@ -763,7 +766,7 @@ function buildPlanResponse() {
       sonstige: planNum(g("sonstige")), sonder: planNum(g("sonder")), gemeinsam: planNum(g("gemeinsam")),
       kleidung: planNum(g("kleidung")), bargeld: planNum(g("bargeld")),
       lebensmittel: planNum(g("lebensmittel")), etf: planNum(g("etf")),
-      zusatz: planNum(g("zusatz")), zusatzTopf: planNum(g("zusatzTopf")), topfBezahlt: planNum(g("topfBezahlt"))
+      zusatz: planNum(g("zusatz")), topfBezahlt: planNum(g("topfBezahlt"))
     });
   }
 
