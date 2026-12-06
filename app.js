@@ -1518,9 +1518,12 @@ document.addEventListener('DOMContentLoaded', () => {
           ${wdList}
           <div class="sum-row total"><span>Netto im Topf <span class="plan-status ${ok ? 'ok' : 'bad'}">${ok ? 'stabil' : 'schrumpft'}</span></span><span class="val">${eur(m.netto)}</span></div>
         </div>
+        ${m.zusatz ? `<div class="plan-section">
+          <h4>Zusatzeinnahmen</h4>
+          <div class="sum-row"><span>Bonus, Steuer usw. (aufs Giro) <span class="muted-note">davon im Topf ${fmtEur(m.zusatzTopf || 0)}</span></span><span class="val">${fmtEur(m.zusatz)}</span></div>
+        </div>` : ''}
         <div class="plan-section">
           <h4>Deine Ausgaben</h4>
-          ${m.zusatz ? `<div class="sum-row"><span>＋ Zusatzeinnahmen (Bonus usw.) <span class="muted-note">davon im Topf ${fmtEur(m.zusatzTopf || 0)}</span></span><span class="val">${fmtEur(m.zusatz)}</span></div>` : ''}
           ${row('Persönlich laufend', m.sonstige, targetSpan(m.sonstige, t.sonstige, t.sonstigeMax))}
           ${row('⭐ Persönliche Anschaffungen', m.sonder)}
           ${m.topfBezahlt ? row('🪣 Aus Topf bezahlt', m.topfBezahlt, ' <span class="muted-note">(nicht im Alltag)</span>') : ''}
