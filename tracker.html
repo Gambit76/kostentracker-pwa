@@ -782,6 +782,9 @@
     .plan-block .close-list span:last-child { white-space: nowrap; flex-shrink: 0; }
     .plan-block .sum-row { gap: 8px; }
     .plan-block .sum-row .val { white-space: nowrap; flex-shrink: 0; }
+    .plan-block .sum-row.sub { font-size: 0.82rem; color: var(--muted); padding-left: 14px; }
+    .plan-block .sum-row.key { font-weight: 700; }
+    .plan-block .sum-row .pct { display: inline-block; min-width: 46px; margin-left: 8px; font-size: 0.72rem; font-weight: 400; color: var(--muted); text-align: right; }
     .plan-status { font-size: 0.75rem; font-weight: 700; padding: 1px 8px; border-radius: 10px; }
     .plan-status.ok { background: var(--ok-soft); color: var(--ok); }
     .plan-status.bad { background: var(--warn-soft); color: var(--warn); }
@@ -1233,7 +1236,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.18"></script>
+  <script src="app.js?v=3.19"></script>
 
 </body>
 </html>

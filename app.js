@@ -48,7 +48,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.18';
+const APP_VERSION = '3.19';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1505,7 +1505,88 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<div class="close-list">${wd.map(w => `<div><span>${escapeHtml(w.date)} · ${escapeHtml(w.purpose || 'Entnahme')}${w.planned ? '' : ' · ungeplant'}</span><span>${fmtEur(w.amount)}</span></div>`).join('')}</div>`
         : '';
       const persCls = !t.sonstige ? '' : (m.sonstige <= t.sonstige ? 'target-ok' : (t.sonstigeMax && m.sonstige <= t.sonstigeMax ? '' : 'target-bad'));
-      monthBody = `
+      const st = m.stmt;
+      const pct = (v) => (st && st.einnahmen.summe) ? `<span class="pct">${(v / st.einnahmen.summe * 100).toFixed(1).replace('.', ',')} %</span>` : '';
+      const line = (label, val, o = {}) => {
+        if (o.hideZero && !val) return '';
+        const cls = ['sum-row', o.sub ? 'sub' : '', o.total ? 'total' : '', o.key ? 'key' : ''].filter(Boolean).join(' ');
+        const v = (o.signed && val) ? `<span class="${val < 0 ? 'target-bad' : 'target-ok'}">${val > 0 ? '+' : ''}${fmtEur(val)}</span>` : eur(val);
+        return `<div class="${cls}"><span>${label}</span><span class="val">${v}${o.pct ? pct(val) : ''}</span></div>`;
+      };
+      const stmtHtml = st ? `
+        <div class="small-kpis two">
+          <div class="small-kpi"><div class="k">Monatsbilanz</div><div class="v ${st.bilanz < 0 ? 'target-bad' : 'target-ok'}">${eur(st.bilanz)}</div></div>
+          <div class="small-kpi"><div class="k">Topf Monatsende</div><div class="v">${m.topf !== null ? eur(m.topf) : '–'}</div></div>
+        </div>
+        <div class="plan-section">
+          <h4>Einnahmen</h4>
+          ${line('Nettogehalt', st.einnahmen.netto, { pct: 1 })}
+          ${line('Kindergeld', st.einnahmen.kindergeld, { pct: 1 })}
+          ${line('Summe Einnahmen', st.einnahmen.summe, { total: 1 })}
+          ${st.einnahmen.zusatz ? `<div class="muted-note" style="text-align:left;">Zusätzlich ${fmtEur(st.einnahmen.zusatz)} Zusatzeinnahmen (Giro, nicht in der Bilanz)</div>` : ''}
+        </div>
+        <div class="plan-section">
+          <h4>Feste Kosten &amp; Sparen</h4>
+          ${line('Fixkosten Familie', st.fix.familie, { pct: 1 })}
+          ${line('Eigene Fixkosten', st.fix.eigene, { pct: 1 })}
+          ${line('davon Auto', st.fix.auto, { sub: 1, hideZero: 1 })}
+          ${line('davon Versicherung', st.fix.versicherung, { sub: 1, hideZero: 1 })}
+          ${line('davon Abos', st.fix.abos, { sub: 1, hideZero: 1 })}
+          ${line('davon Sonstiges', st.fix.sonstiges, { sub: 1, hideZero: 1 })}
+          ${line('Sparen Tagesgeld (Topf)', st.fix.sparTopf, { pct: 1 })}
+          ${line('Sparen ETF', st.fix.etf, { pct: 1 })}
+          ${line('Summe Feste Kosten &amp; Sparen', st.fix.summe, { total: 1 })}
+          ${line('Frei verfügbar', st.fix.frei, { key: 1, signed: 1 })}
+        </div>
+        <div class="plan-section">
+          <h4>Variable Kosten</h4>
+          ${line('Familie variabel (von dir bezahlt)', st.famVar.summe)}
+          ${line('davon Lebensmittel', st.famVar.lebensmittel, { sub: 1, hideZero: 1 })}
+          ${line('davon Gastro &amp; Ausgehen', st.famVar.gastro, { sub: 1, hideZero: 1 })}
+          ${line('davon Drogerie &amp; Gesundheit', st.famVar.drogerie, { sub: 1, hideZero: 1 })}
+          ${line('davon Kleidung', st.famVar.kleidung, { sub: 1, hideZero: 1 })}
+          ${line('davon Spende', st.famVar.spende, { sub: 1, hideZero: 1 })}
+          ${line('davon Sonstiges', st.famVar.sonstiges, { sub: 1, hideZero: 1 })}
+          ${line('Persönlich Alltag' + targetSpan(m.sonstige, t.sonstige, t.sonstigeMax), st.pers.summe)}
+          ${line('davon Bargeld', st.pers.bargeld, { sub: 1, hideZero: 1 })}
+          ${line('davon Kleidung', st.pers.kleidung, { sub: 1, hideZero: 1 })}
+          ${line('davon Gastro &amp; Ausgehen', st.pers.gastro, { sub: 1, hideZero: 1 })}
+          ${line('davon Drogerie &amp; Gesundheit', st.pers.drogerie, { sub: 1, hideZero: 1 })}
+          ${line('davon Spende', st.pers.spende, { sub: 1, hideZero: 1 })}
+          ${line('davon Sonstiges', st.pers.sonstiges, { sub: 1, hideZero: 1 })}
+          ${line('Summe Alltag', st.alltag, { total: 1 })}
+        </div>
+        <div class="plan-section">
+          <h4>Bilanz</h4>
+          ${line('Bilanz vor Anschaffungen', st.bilanzVor, { signed: 1 })}
+          ${line('− ½ gemeinsame Anschaffungen', st.gemeinsam, { hideZero: 1 })}
+          ${line('− ⭐ Persönliche Anschaffungen', st.sonder, { hideZero: 1 })}
+          ${line('− Reisen', st.reisen, { hideZero: 1 })}
+          ${line('Monatsbilanz', st.bilanz, { total: 1, signed: 1 })}
+          ${st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : ''}
+        </div>
+        <div class="plan-section">
+          <h4>Topf-Bewegungen</h4>
+          ${line('＋ Zufluss Sparrate', st.topf.sparrate)}
+          ${line('＋ Extra-Einzahlungen' + (st.topf.herkunft ? ` <span class="muted-note">(${escapeHtml(st.topf.herkunft)})</span>` : ''), st.topf.extra, { hideZero: 1 })}
+          ${line('− Entnahmen gesamt' + (st.topf.ungeplant ? ` <span class="target-bad" style="font-size:0.75rem;">(davon ungeplant ${fmtEur(st.topf.ungeplant)})</span>` : ''), st.topf.entnahmen)}
+          ${line('davon Reise', st.topf.reise, { sub: 1, hideZero: 1 })}
+          ${line('davon Anschaffung &amp; Sonstiges', st.topf.anschaffung, { sub: 1, hideZero: 1 })}
+          ${line('davon Sonderzahlung', st.topf.sonderzahlung, { sub: 1, hideZero: 1 })}
+          ${wdList}
+          ${line('Netto im Topf <span class="plan-status ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'stabil' : 'schrumpft') + '</span>', st.topf.netto, { total: 1, signed: 1 })}
+          ${line('Topf-Stand Monatsende', st.topf.stand, { key: 1 })}
+          ${st.topf.split ? `${line('davon Reisen', st.topf.split.reise, { sub: 1 })}${line('davon Anschaffungen', st.topf.split.ansch, { sub: 1 })}${line('davon Rücklage', st.topf.split.ruecklage, { sub: 1 })}` : ''}
+        </div>
+        <div class="plan-section">
+          <h4>Girokonto, rechnerisch</h4>
+          ${line('Monatsbilanz', st.giro.bilanz, { signed: 1 })}
+          ${line('＋ Zusatzeinnahmen', st.giro.zusatz, { hideZero: 1 })}
+          ${line('＋ Entnahmen Topf', st.giro.entnahmen, { hideZero: 1 })}
+          ${line('− Extra-Einzahlungen Topf', st.giro.extra, { hideZero: 1 })}
+          ${line('Veränderung Girokonto', st.giro.veraenderung, { total: 1, signed: 1 })}
+        </div>` : '';
+      monthBody = st ? stmtHtml : `
         <div class="small-kpis two">
           <div class="small-kpi"><div class="k">Topf Monatsende</div><div class="v">${m.topf !== null ? eur(m.topf) : '–'}</div></div>
           <div class="small-kpi"><div class="k">Persönlich laufend</div><div class="v ${persCls}">${eur(m.sonstige)}</div></div>
