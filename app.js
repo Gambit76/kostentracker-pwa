@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.17: Finanzplan-Karte zeigt Zusatzeinnahmen (Bonus usw.) und „Aus Topf bezahlt“; Namen wie im Sheet
+ *   („Einzahlungen Topf“, „Entnahmen Topf“); Persönlich-Karte zeigt „davon 🪣 aus Topf“. Braucht Backend v3.18.
  * Neu in v3.16: Zweiter Haken „Aus Topf bezahlt“ (Spalte J im Sheet, nur Typ Persönlich), unabhängig von ⭐ Persönliche
  *   Anschaffung; erscheint erst, wenn das Backend v3.16 läuft (features enthält "topf")
  * Neu in v3.14: Durchschnittsmonat mit Alltagspuffer, Anschaffungen (Ø 6 / 12 Monate) und Restpuffer – gleiche Zahlen
@@ -46,7 +48,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.16';
+const APP_VERSION = '3.17';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1511,15 +1513,17 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="plan-section">
           <h4>Topf</h4>
           ${row('Sparrate', m.sparrate)}
-          ${m.extra ? row('＋ Extra-Einzahlungen', m.extra, m.herkunft ? ` <span class="muted-note">(${escapeHtml(m.herkunft)})</span>` : '') : ''}
-          ${row('− Entnahmen', m.entnahmen, m.ungeplant ? ` <span class="target-bad" style="font-size:0.75rem;">(davon ungeplant ${fmtEur(m.ungeplant)})</span>` : '')}
+          ${m.extra ? row('＋ Einzahlungen Topf (extra)', m.extra, m.herkunft ? ` <span class="muted-note">(${escapeHtml(m.herkunft)})</span>` : '') : ''}
+          ${row('− Entnahmen Topf', m.entnahmen, m.ungeplant ? ` <span class="target-bad" style="font-size:0.75rem;">(davon ungeplant ${fmtEur(m.ungeplant)})</span>` : '')}
           ${wdList}
           <div class="sum-row total"><span>Netto im Topf <span class="plan-status ${ok ? 'ok' : 'bad'}">${ok ? 'stabil' : 'schrumpft'}</span></span><span class="val">${eur(m.netto)}</span></div>
         </div>
         <div class="plan-section">
           <h4>Deine Ausgaben</h4>
+          ${m.zusatz ? `<div class="sum-row"><span>＋ Zusatzeinnahmen (Bonus usw.) <span class="muted-note">davon im Topf ${fmtEur(m.zusatzTopf || 0)}</span></span><span class="val">${fmtEur(m.zusatz)}</span></div>` : ''}
           ${row('Persönlich laufend', m.sonstige, targetSpan(m.sonstige, t.sonstige, t.sonstigeMax))}
           ${row('⭐ Persönliche Anschaffungen', m.sonder)}
+          ${m.topfBezahlt ? row('🪣 Aus Topf bezahlt', m.topfBezahlt, ' <span class="muted-note">(nicht im Alltag)</span>') : ''}
           ${row('Kleidung', m.kleidung)}
           ${row('Bargeld', m.bargeld, targetSpan(m.bargeld, t.bargeld))}
           ${row('½ gemeinsame Anschaffungen', m.gemeinsam)}
@@ -1760,6 +1764,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const sonderOwn = (sheetData.entries || [])
       .filter(e => e.special && e.type === TYPE_PERSONAL && e.paidBy === currentPayer && e.iso && e.iso.slice(0, 7) === summaryMonth)
       .reduce((a, e) => a + (Number(e.amount) || 0), 0);
+    const topfOwn = (sheetData.entries || [])
+      .filter(e => e.topf && e.type === TYPE_PERSONAL && e.paidBy === currentPayer && e.iso && e.iso.slice(0, 7) === summaryMonth)
+      .reduce((a, e) => a + (Number(e.amount) || 0), 0);
+    const topfRow = topfOwn > 0
+      ? `<div class="sum-row" style="font-size:0.88rem;"><span>davon 🪣 aus Topf bezahlt</span><span class="val">${fmtEur(topfOwn)}</span></div>`
+      : '';
     const sonderRow = sonderOwn > 0
       ? `<div class="sum-row" style="font-size:0.88rem;"><span>davon ⭐ Persönliche Anschaffungen</span><span class="val">${fmtEur(sonderOwn)}</span></div>`
       : '';
@@ -1770,7 +1780,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `<div class="sum-row" style="font-size:0.88rem;"><span>＋ ½ gemeinsame Anschaffungen</span><span class="val">${fmtEur(sharedHalf)}</span></div>
          <div class="sum-row total"><span>Deine Kosten (${currentPayer})</span><span class="val">${fmtEur(ownTotal)}</span></div>`
       : '';
-    summaryPersonal.innerHTML = personRows + sonderRow + sharedRows +
+    summaryPersonal.innerHTML = personRows + sonderRow + topfRow + sharedRows +
       (pSascha + pSonja === 0 && sharedTotal === 0 ? '<div class="muted-note" style="text-align:left;">Noch keine persönlichen Kosten in diesem Monat. Zum Erfassen oben „Persönlich“ wählen.</div>' : '') +
       `<div class="muted-note" style="text-align:left;">Ø pro Monat (12 Monate): Familie ${fmtEur(avgF)} · Persönlich ${currentPayer} ${fmtEur(avgP)}</div>`;
     summaryPersonal.innerHTML += sixMonthHtml('personal', {
