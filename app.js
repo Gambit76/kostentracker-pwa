@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.22: Haken „🪣 Aus Topf bezahlt“ auch bei Typ „Gemeinsam einmalig“ (Anschaffung, ganz oder gar nicht). Solche Käufe
+ *   (mein Anteil ½) stehen in der Finanzplan-Karte unter der Monatsbilanz und belasten sie nicht; der Block „Anschaffungen aus dem
+ *   Topf“ zeigt persönlich + ½ gemeinsam. Braucht Backend v3.22; mit älterem Backend bleibt alles wie in v3.21.
  * Neu in v3.21: Finanzplan-Karte wie Dashboard Finanzplan und Dashboard Sascha (Stand 09.12.2026): ⭐ Anschaffungen aus dem Topf bezahlt
  *   und Rücklage-Fixkosten getrennt ausgewiesen, neuer Block „Anschaffungen aus dem Topf“ (Ø 12 Mon. gegen Topf-Zufluss).
  *   Braucht Backend v3.21; mit älterem Backend zeigt die Karte wie bisher eine Sammelzeile.
@@ -51,7 +54,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.21';
+const APP_VERSION = '3.22';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -880,7 +883,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (currentType === TYPE_TRIP) payload.trip = trip;
     const isSpecial = currentType === TYPE_PERSONAL && specialEnabled() && specialInput.checked;
     if (isSpecial) payload.special = true;
-    const isTopf = currentType === TYPE_PERSONAL && topfEnabled() && topfInput.checked;
+    const isTopf = (currentType === TYPE_PERSONAL || currentType === TYPE_SHARED) && topfEnabled() && topfInput.checked;
     if (isTopf) payload.topf = true;
 
     if (!navigator.onLine) {
@@ -897,10 +900,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (result && result.success) {
         if (navigator.vibrate) navigator.vibrate([40, 50, 40]);
         const label = isSpecial && isTopf ? 'Persönliche Anschaffung (aus Topf) gespeichert'
-          : isTopf ? 'Aus Topf bezahlt gespeichert'
+          : isTopf && currentType === TYPE_PERSONAL ? 'Aus Topf bezahlt gespeichert'
           : isSpecial ? 'Persönliche Anschaffung gespeichert'
           : currentType === TYPE_PERSONAL ? 'Persönlich gespeichert'
           : currentType === TYPE_TRIP ? `Reise ${trip}`
+          : currentType === TYPE_SHARED && isTopf ? 'Gemeinsam einmalig (aus Topf) gespeichert'
           : currentType === TYPE_SHARED ? 'Gemeinsam einmalig gespeichert' : 'Im Sheet gespeichert';
         showToast(`${label}: ${position} ${fmtEur(numericAmount)}`, '✅', 'success');
         // Anzeige-Fehler dürfen einen gespeicherten Eintrag nie in die Offline-Warteschlange schieben
@@ -1050,7 +1054,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const meta = [entry.paidBy];
     if (personal) meta.push((entry.special ? 'Persönlich · ⭐ Anschaffung' : 'Persönlich') + (entry.topf ? ' · 🪣 aus Topf' : ''));
     if (isTrip) meta.push('✈️ ' + (entry.trip || 'Reise'));
-    if (isShared) meta.push('🛋️ Gemeinsam einmalig (je 50 %)');
+    if (isShared) meta.push('🛋️ Gemeinsam einmalig (je 50 %)' + (entry.topf ? ' · 🪣 aus Topf' : ''));
     if (entry.comment) meta.push(entry.comment);
     if (pending) meta.push('⏳ wartet auf Sync');
     const cls = personal ? 'personal' : isTrip ? 'trip' : isShared ? 'shared' : 'family';
@@ -1175,7 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTrip = editType.value === TYPE_TRIP;
     editTripGroup.style.display = isTrip ? 'flex' : 'none';
     editSpecialGroup.style.display = editType.value === TYPE_PERSONAL && specialEnabled() ? 'flex' : 'none';
-    editTopfGroup.style.display = editType.value === TYPE_PERSONAL && topfEnabled() ? 'flex' : 'none';
+    editTopfGroup.style.display = (editType.value === TYPE_PERSONAL || editType.value === TYPE_SHARED) && topfEnabled() ? 'flex' : 'none';
     if (isTrip && editTripSelect.options.length <= 1) renderEditTripSelect(store.get('kostentracker_trip', '') || '');
   }
   editType.addEventListener('change', updateEditTripGroup);
@@ -1245,7 +1249,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       if (tripsEnabled()) entryBody.trip = editTripName;
       if (specialEnabled()) entryBody.special = editType.value === TYPE_PERSONAL && editSpecial.checked;
-      if (topfEnabled()) entryBody.topf = editType.value === TYPE_PERSONAL && editTopf.checked;
+      if (topfEnabled()) entryBody.topf = (editType.value === TYPE_PERSONAL || editType.value === TYPE_SHARED) && editTopf.checked;
       const result = await apiPost({
         action: 'update',
         id: editingEntry.id || undefined,
@@ -1562,12 +1566,12 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="plan-section">
           <h4>Bilanz</h4>
           ${line('Bilanz vor Anschaffungen', st.bilanzVor, { signed: 1 })}
-          ${line('− ½ gemeinsame Anschaffungen', st.gemeinsam, { hideZero: 1 })}
+          ${line('− ½ gemeinsame Anschaffungen' + (st.gemeinsamTopf !== undefined ? ' (aus dem Alltag bezahlt)' : ''), st.gemeinsam, { hideZero: 1 })}
           ${line('− ⭐ Persönliche Anschaffungen (aus dem Alltag bezahlt)', st.sonder, { hideZero: 1 })}
           ${line('− Reisen', st.reisen, { hideZero: 1 })}
           ${line('Monatsbilanz', st.bilanz, { total: 1, signed: 1 })}
           ${st.sonderTopf !== undefined
-            ? `${st.sonderTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.sonderTopf)} ⭐ Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.ruecklageFix ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklageFix)} Rücklage-Fixkosten (z. B. Räderwechsel) – nicht in der Bilanz</div>` : ''}`
+            ? `${st.sonderTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.sonderTopf)} ⭐ Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.gemeinsamTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.gemeinsamTopf)} ½ gemeinsame Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.ruecklageFix ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklageFix)} Rücklage-Fixkosten (z. B. Räderwechsel) – nicht in der Bilanz</div>` : ''}`
             : (st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : '')}
         </div>
         <div class="plan-section">
@@ -1679,7 +1683,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const topfAnschHtml = at ? `
         <div class="plan-section">
           <h4>Anschaffungen aus dem Topf</h4>
-          ${row('⭐ Persönlich aus dem Topf bezahlt (Ø 12 Mon.)', at.schnitt12)}
+          ${at.gemSchnitt12 !== undefined ? row('⭐ Persönlich aus dem Topf bezahlt (Ø 12 Mon.)', at.persSchnitt12) + row('½ gemeinsame Anschaffungen aus dem Topf (Ø 12 Mon.)', at.gemSchnitt12) + row('Summe aus dem Topf (Ø 12 Mon.)', at.schnitt12) : row('⭐ Persönlich aus dem Topf bezahlt (Ø 12 Mon.)', at.schnitt12)}
           ${row('Topf-Zufluss Anschaffungen &amp; Sonstiges / Monat', at.zufluss)}
           <div class="sum-row total"><span>Rest vom Zufluss</span><span class="val">${pf(at.rest)}</span></div>
           <div class="muted-note" style="text-align:left;">Minus = du holst mehr aus dem Topf, als du dafür einzahlst. Der Haken „Aus Topf“ gilt seit Dezember 2026, der Durchschnitt baut sich erst auf. Laufender Monat: ${fmtEur(at.aktuellerMonat || 0)}.</div>
@@ -1732,7 +1736,7 @@ document.addEventListener('DOMContentLoaded', () => {
       last12 += Object.values(mm.shared || {}).reduce((a, b) => a + b, 0);
     }
     const items = list.length
-      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
+      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}${e.topf ? ' · 🪣 aus Topf' : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
       : (total > 0 ? '' : '<div class="muted-note" style="text-align:left;">Keine gemeinsamen Sonderzahlungen in diesem Monat.</div>');
     summaryShared.innerHTML = `
       ${items}

@@ -752,7 +752,7 @@
     .special-group { display: none; }
     body.mode-personal.special-enabled .special-group { display: flex; }
     .topf-group { display: none; }
-    body.mode-personal.topf-enabled .topf-group { display: flex; }
+    body.mode-personal.topf-enabled .topf-group, body.mode-shared.topf-enabled .topf-group { display: flex; }
     .special-check {
       display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
       background: var(--input); border: 1px solid var(--line);
@@ -948,12 +948,12 @@
           </label>
         </div>
 
-        <!-- Topf-Haken (nur bei Typ Persönlich, ab Backend v3.16) -->
+        <!-- Topf-Haken (Typ Persönlich und Gemeinsam einmalig, ab Backend v3.22) -->
         <div class="form-group topf-group">
           <label class="special-check" for="topf-input">
             <input type="checkbox" id="topf-input">
             <span>🪣 Aus Topf bezahlt
-              <small>Geld kommt aus dem Topf – zählt nicht zu „Persönlich laufend“ und nicht zum Alltagspuffer</small>
+              <small>Geld kommt aus dem Topf – belastet den Alltag nicht (bei „Gemeinsam einmalig“: ganz aus dem Topf, mein Anteil ½)</small>
             </span>
           </label>
         </div>
@@ -1236,7 +1236,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.21"></script>
+  <script src="app.js?v=3.22"></script>
 
 </body>
 </html>

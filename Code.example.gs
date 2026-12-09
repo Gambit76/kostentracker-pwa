@@ -4,6 +4,11 @@
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
  *
+ * Neu in v3.22:
+ *  - Haken „Aus Topf“ gilt jetzt auch für Typ Anschaffung (ganz oder gar nicht). Solche gemeinsamen Anschaffungen
+ *    (mein Anteil ½) stehen in stmt.gemeinsamTopf und belasten stmt.gemeinsam / die Monatsbilanz nicht mehr.
+ *  - plan.anschaffungenTopf enthält persSchnitt12 + gemSchnitt12; schnitt12 ist die Summe (Dashboard Sascha K5).
+ *
  * Neu in v3.21:
  *  - Monatsabschluss trennt „aus dem Topf bezahlt“: stmt.sonderTopf (⭐-Käufe mit Haken Aus Topf) und stmt.ruecklageFix
  *    (Rücklage-Fixkosten wie Räderwechsel). stmt.ruecklage bleibt die Summe aus beidem (ältere App-Versionen).
@@ -125,7 +130,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.21"
+  VERSION: "3.22"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -333,7 +338,7 @@ function validateEntry(data) {
       type: type,
       trip: trip,
       special: type === "Persönlich" && parseBool(data.special),
-      topf: type === "Persönlich" && parseBool(data.topf)
+      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(data.topf)
     }
   };
 }
@@ -544,7 +549,7 @@ function buildDataResponse() {
       trip: type === "Reise" ? normalizeTrip(r[6]) : "",
       id: parseId(r[COL.ID - 1]) || null,
       special: type === "Persönlich" && parseBool(r[COL.SPECIAL - 1]),
-      topf: type === "Persönlich" && parseBool(r[COL.TOPF - 1])
+      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(r[COL.TOPF - 1])
     };
     entries.push(serializeEntry(entry, i + 2, tz));
 
@@ -878,7 +883,7 @@ function buildPlanResponse() {
     const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, 13).getValues() : [];
     const buckets = {};
     const bk = function (key) {
-      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0 };
+      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0, gemTopf: 0 };
       return buckets[key];
     };
     q.forEach(function (r) {
@@ -889,7 +894,11 @@ function buildPlanResponse() {
       const key = Utilities.formatDate(bm, tz, "yyyy-MM");
       const typ = String(r[10] || ""), cat = String(r[11] || ""), payer = String(r[3] || "");
       const b = bk(key);
-      if (typ === "Anschaffung") { b.gem += amt; return; }
+      if (typ === "Anschaffung") {
+        if (r[12] === true || String(r[12]).toUpperCase() === "TRUE") b.gemTopf += amt; // Haken Aus Topf: Anschaffung komplett aus dem Topf
+        else b.gem += amt;
+        return;
+      }
       if (payer !== person) return;
       if (typ === "Familie") { b.famVar += amt; b.famCat[cat] = (b.famCat[cat] || 0) + amt; }
       else if (typ === "Reise") { b.reise += amt; }
@@ -942,6 +951,7 @@ function buildPlanResponse() {
       const alltag = round2(b.famVar + persAlltag);
       const bilanzVor = round2(frei - alltag);
       const gem = round2(b.gem / 2);
+      const gemTopf = round2(b.gemTopf / 2);
       const bilanz = round2(bilanzVor - gem - b.sonder - b.reise);
       const be = bez[m.month] || { reise: 0, ansch: 0, sonder: 0 };
       m.stmt = {
@@ -954,7 +964,7 @@ function buildPlanResponse() {
         pers: { summe: persAlltag, bargeld: round2(pc["Bargeld"] || 0), kleidung: round2(pc["Kleidung"] || 0), gastro: round2(pc["Gastro & Ausgehen"] || 0),
           drogerie: round2(pc["Drogerie & Gesundheit"] || 0), spende: round2(pc["Spende"] || 0),
           sonstiges: round2(persAlltag - (pc["Bargeld"] || 0) - (pc["Kleidung"] || 0) - (pc["Gastro & Ausgehen"] || 0) - (pc["Drogerie & Gesundheit"] || 0) - (pc["Spende"] || 0)) },
-        alltag: alltag, bilanzVor: bilanzVor, gemeinsam: gem, sonder: round2(b.sonder), reisen: round2(b.reise),
+        alltag: alltag, bilanzVor: bilanzVor, gemeinsam: gem, gemeinsamTopf: gemTopf, sonder: round2(b.sonder), reisen: round2(b.reise),
         bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: round2(b.ruecklage - b.sonderTopf),
         topf: { sparrate: sparTopf, extra: m.extra || 0, herkunft: m.herkunft || "", entnahmen: m.entnahmen || 0,
           reise: round2(be.reise), anschaffung: round2(be.ansch), sonderzahlung: round2(be.sonder), ungeplant: m.ungeplant || 0,
@@ -964,16 +974,18 @@ function buildPlanResponse() {
       };
     });
     // Anschaffungen aus dem Topf: Ø der letzten 12 Monate inkl. laufendem Monat (wie „Dashboard Sascha“ K4:M6)
-    let sumTopf = 0;
+    let sumTopf = 0, sumGemTopf = 0;
     for (let i = 0; i < 12; i++) {
       const k = Utilities.formatDate(new Date(now.getFullYear(), now.getMonth() - i, 1), tz, "yyyy-MM");
       sumTopf += buckets[k] ? buckets[k].sonderTopf : 0;
+      sumGemTopf += buckets[k] ? buckets[k].gemTopf / 2 : 0;
     }
-    const schnitt12 = round2(sumTopf / 12);
+    const persSchnitt12 = round2(sumTopf / 12), gemSchnitt12 = round2(sumGemTopf / 12);
+    const schnitt12 = round2(persSchnitt12 + gemSchnitt12);
     plan.anschaffungenTopf = {
-      schnitt12: schnitt12, zufluss: zufluss,
+      schnitt12: schnitt12, persSchnitt12: persSchnitt12, gemSchnitt12: gemSchnitt12, zufluss: zufluss,
       rest: zufluss === null ? null : round2(zufluss - schnitt12),
-      aktuellerMonat: round2((buckets[nowKey] || { sonderTopf: 0 }).sonderTopf)
+      aktuellerMonat: round2((buckets[nowKey] || { sonderTopf: 0, gemTopf: 0 }).sonderTopf + ((buckets[nowKey] || { gemTopf: 0 }).gemTopf / 2))
     };
   } catch (e) {
     Logger.log("Monatsabschluss nicht berechnet: " + e);
