@@ -4,6 +4,12 @@
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
  *
+ * Neu in v3.21:
+ *  - Monatsabschluss trennt „aus dem Topf bezahlt“: stmt.sonderTopf (⭐-Käufe mit Haken Aus Topf) und stmt.ruecklageFix
+ *    (Rücklage-Fixkosten wie Räderwechsel). stmt.ruecklage bleibt die Summe aus beidem (ältere App-Versionen).
+ *  - plan.anschaffungenTopf: Ø 12 Monate ⭐ aus dem Topf (inkl. laufendem Monat), Topf-Zufluss „Anschaffungen & Sonstiges“
+ *    und Rest (wie „Dashboard Sascha“ K4:M6). Sheet, Backend und App müssen im Sync bleiben.
+ *
  * Neu in v3.20:
  *  - Finanzplan liefert pro Monat den kompletten Monatsabschluss (months[].stmt) mit der gleichen Struktur
  *    und denselben Rechenwegen wie „Dashboard Finanzplan“: Einnahmen, feste Kosten & Sparen, variable Kosten,
@@ -119,7 +125,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.20"
+  VERSION: "3.21"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -872,7 +878,7 @@ function buildPlanResponse() {
     const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, 13).getValues() : [];
     const buckets = {};
     const bk = function (key) {
-      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0 };
+      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0 };
       return buckets[key];
     };
     q.forEach(function (r) {
@@ -890,7 +896,10 @@ function buildPlanResponse() {
       else if (typ === "Persönlich") {
         b.persAll += amt;
         if (cat === "Sonder") b.sonder += amt;
-        else if (cat === "Rücklage") b.ruecklage += amt;
+        else if (cat === "Rücklage") {
+          b.ruecklage += amt;
+          if (r[8] === true || String(r[8]).toUpperCase() === "TRUE") b.sonderTopf += amt; // ⭐ mit Haken Aus Topf
+        }
         else b.persCat[cat] = (b.persCat[cat] || 0) + amt;
       }
     });
@@ -903,10 +912,13 @@ function buildPlanResponse() {
       else if (w.ref === "Sonderzahlung") bez[k].sonder += w.amount;
     });
     let split = null;
+    let zufluss = null;
     try {
       const ta = sh("Topf-Aufteilung").getRange(1, 1, 10, 5).getValues();
       for (let i = 0; i < ta.length; i++) {
-        if (String(ta[i][0] || "").indexOf("Stand laufender Monat") === 0) { split = { reise: planNum(ta[i][1]), ansch: planNum(ta[i][2]), ruecklage: planNum(ta[i][3]) }; break; }
+        const lbl = String(ta[i][0] || "");
+        if (lbl.indexOf("Stand laufender Monat") === 0) split = { reise: planNum(ta[i][1]), ansch: planNum(ta[i][2]), ruecklage: planNum(ta[i][3]) };
+        if (lbl.indexOf("Monatlicher Zufluss") === 0) zufluss = planNum(ta[i][2]); // Spalte „Anschaffungen & Sonstiges“
       }
     } catch (e) { /* Topf-Aufteilung optional */ }
     const einnahmen = round2((plan.netto || 0) + (plan.kindergeld || 0));
@@ -943,7 +955,7 @@ function buildPlanResponse() {
           drogerie: round2(pc["Drogerie & Gesundheit"] || 0), spende: round2(pc["Spende"] || 0),
           sonstiges: round2(persAlltag - (pc["Bargeld"] || 0) - (pc["Kleidung"] || 0) - (pc["Gastro & Ausgehen"] || 0) - (pc["Drogerie & Gesundheit"] || 0) - (pc["Spende"] || 0)) },
         alltag: alltag, bilanzVor: bilanzVor, gemeinsam: gem, sonder: round2(b.sonder), reisen: round2(b.reise),
-        bilanz: bilanz, ruecklage: round2(b.ruecklage),
+        bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: round2(b.ruecklage - b.sonderTopf),
         topf: { sparrate: sparTopf, extra: m.extra || 0, herkunft: m.herkunft || "", entnahmen: m.entnahmen || 0,
           reise: round2(be.reise), anschaffung: round2(be.ansch), sonderzahlung: round2(be.sonder), ungeplant: m.ungeplant || 0,
           netto: m.netto, stand: m.topf, split: m.month === nowKey ? split : null },
@@ -951,6 +963,18 @@ function buildPlanResponse() {
           veraenderung: round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0)) }
       };
     });
+    // Anschaffungen aus dem Topf: Ø der letzten 12 Monate inkl. laufendem Monat (wie „Dashboard Sascha“ K4:M6)
+    let sumTopf = 0;
+    for (let i = 0; i < 12; i++) {
+      const k = Utilities.formatDate(new Date(now.getFullYear(), now.getMonth() - i, 1), tz, "yyyy-MM");
+      sumTopf += buckets[k] ? buckets[k].sonderTopf : 0;
+    }
+    const schnitt12 = round2(sumTopf / 12);
+    plan.anschaffungenTopf = {
+      schnitt12: schnitt12, zufluss: zufluss,
+      rest: zufluss === null ? null : round2(zufluss - schnitt12),
+      aktuellerMonat: round2((buckets[nowKey] || { sonderTopf: 0 }).sonderTopf)
+    };
   } catch (e) {
     Logger.log("Monatsabschluss nicht berechnet: " + e);
   }

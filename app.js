@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.21: Finanzplan-Karte wie Dashboard Finanzplan und Dashboard Sascha (Stand 09.12.2026): ⭐ Anschaffungen aus dem Topf bezahlt
+ *   und Rücklage-Fixkosten getrennt ausgewiesen, neuer Block „Anschaffungen aus dem Topf“ (Ø 12 Mon. gegen Topf-Zufluss).
+ *   Braucht Backend v3.21; mit älterem Backend zeigt die Karte wie bisher eine Sammelzeile.
  * Neu in v3.17: Finanzplan-Karte zeigt Zusatzeinnahmen (Bonus usw.) und „Aus Topf bezahlt“; Namen wie im Sheet
  *   („Einzahlungen Topf“, „Entnahmen Topf“); Persönlich-Karte zeigt „davon 🪣 aus Topf“. Braucht Backend v3.18.
  * Neu in v3.16: Zweiter Haken „Aus Topf bezahlt“ (Spalte J im Sheet, nur Typ Persönlich), unabhängig von ⭐ Persönliche
@@ -48,7 +51,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.19';
+const APP_VERSION = '3.21';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1560,10 +1563,12 @@ document.addEventListener('DOMContentLoaded', () => {
           <h4>Bilanz</h4>
           ${line('Bilanz vor Anschaffungen', st.bilanzVor, { signed: 1 })}
           ${line('− ½ gemeinsame Anschaffungen', st.gemeinsam, { hideZero: 1 })}
-          ${line('− ⭐ Persönliche Anschaffungen', st.sonder, { hideZero: 1 })}
+          ${line('− ⭐ Persönliche Anschaffungen (aus dem Alltag bezahlt)', st.sonder, { hideZero: 1 })}
           ${line('− Reisen', st.reisen, { hideZero: 1 })}
           ${line('Monatsbilanz', st.bilanz, { total: 1, signed: 1 })}
-          ${st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : ''}
+          ${st.sonderTopf !== undefined
+            ? `${st.sonderTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.sonderTopf)} ⭐ Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.ruecklageFix ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklageFix)} Rücklage-Fixkosten (z. B. Räderwechsel) – nicht in der Bilanz</div>` : ''}`
+            : (st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : '')}
         </div>
         <div class="plan-section">
           <h4>Topf-Bewegungen</h4>
@@ -1670,6 +1675,15 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="muted-note" style="text-align:left;">Alltag über 3 Monate, weil du ihn schnell steuern kannst. Anschaffungen über 12 Monate, damit einzelne große Käufe das Bild nicht verzerren. Minus = Anschaffungen belasten den Alltagspuffer.</div>
         </div>`;
     })() : '';
+    const at = p.anschaffungenTopf && p.anschaffungenTopf.zufluss !== null && p.anschaffungenTopf.zufluss !== undefined ? p.anschaffungenTopf : null;
+    const topfAnschHtml = at ? `
+        <div class="plan-section">
+          <h4>Anschaffungen aus dem Topf</h4>
+          ${row('⭐ Persönlich aus dem Topf bezahlt (Ø 12 Mon.)', at.schnitt12)}
+          ${row('Topf-Zufluss Anschaffungen &amp; Sonstiges / Monat', at.zufluss)}
+          <div class="sum-row total"><span>Rest vom Zufluss</span><span class="val">${pf(at.rest)}</span></div>
+          <div class="muted-note" style="text-align:left;">Minus = du holst mehr aus dem Topf, als du dafür einzahlst. Der Haken „Aus Topf“ gilt seit Dezember 2026, der Durchschnitt baut sich erst auf. Laufender Monat: ${fmtEur(at.aktuellerMonat || 0)}.</div>
+        </div>` : '';
     const restKpi = (p.restpuffer !== null && p.restpuffer !== undefined) ? p.restpuffer : null;
     const calc = `
       <div class="plan-block plan">
@@ -1686,6 +1700,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         ${alltagHtml}
         ${anschHtml}
+        ${topfAnschHtml}
         <div class="plan-section">
           <h4>So verteilt sich die Sparrate im Topf</h4>
           ${row('Sparrate', p.sparrate)}
