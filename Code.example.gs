@@ -1,8 +1,16 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.5 – Nov. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.23 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.23:
+ *  - Budgetmonat = Gehaltszyklus: Der Finanzplan führt im Blatt „Monate“ den Gehaltseingang (Spalte „Gehaltseingang“,
+ *    leer = Standardtag aus den Einstellungen). „Laufender Monat“ ist jetzt der laufende Budgetmonat
+ *    (Einstellungen „Laufender Budgetmonat“), nicht mehr der Kalendermonat.
+ *  - months[].start / months[].end (ISO) und months[].gehalt (true, wenn der Gehaltseingang eingetragen ist);
+ *    plan.budget = { current, start, end, defaultDay } für die App (Übersicht → Finanzplan).
+ *  - Ø 12 Monate „Anschaffungen aus dem Topf“ zählt ab dem laufenden Budgetmonat.
  *
  * Neu in v3.22:
  *  - Haken „Aus Topf“ gilt jetzt auch für Typ Anschaffung (ganz oder gar nicht). Solche gemeinsamen Anschaffungen
@@ -130,7 +138,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.22"
+  VERSION: "3.23"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -770,10 +778,27 @@ function buildPlanResponse() {
     gemeinsam: col("gem. sonderzahlungen", "gem. anschaffungen"), kleidung: col("kleidung"), bargeld: col("bargeld"),
     lebensmittel: col("lebensmittel"), etf: col("etf"), extra: col("extra-einzahlungen"),
     herkunft: col("herkunft"), sonder: col("persönlich sonderausgaben", "sonderausgaben"),
-    zusatz: col("zusatzeinnahmen gesamt"), topfBezahlt: col("aus topf bezahlt")
+    zusatz: col("zusatzeinnahmen gesamt"), topfBezahlt: col("aus topf bezahlt"),
+    gehalt: col("gehaltseingang"), start: col("start budgetmonat"), ende: col("ende budgetmonat")
   };
   const now = new Date();
-  const nowKey = Utilities.formatDate(now, tz, "yyyy-MM");
+  const isDate = function (v) { return Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v); };
+  const isoOf = function (v) { return isDate(v) ? Utilities.formatDate(v, tz, "yyyy-MM-dd") : ""; };
+
+  // Laufender Budgetmonat: Monat, den das zuletzt eingegangene Gehalt bezahlt (Einstellungen, berechnet im Sheet).
+  // Fallback ohne die Einstellung: Kalendermonat (Verhalten bis v3.22).
+  const einAll = sh("Einstellungen").getRange(1, 1, Math.max(sh("Einstellungen").getLastRow(), 1), 2).getValues();
+  let nowKey = Utilities.formatDate(now, tz, "yyyy-MM");
+  let defaultDay = null;
+  for (let i = 0; i < einAll.length; i++) {
+    const lbl = String(einAll[i][0] || "").toLowerCase();
+    if (lbl.indexOf("laufender budgetmonat") === 0) {
+      const v = einAll[i][1];
+      if (isDate(v)) nowKey = Utilities.formatDate(v, tz, "yyyy-MM");
+      else if (/^\d{4}-\d{2}$/.test(String(v).trim())) nowKey = String(v).trim();
+    }
+    if (lbl.indexOf("budgetmonat: standard-gehaltstag") === 0 && typeof einAll[i][1] === "number") defaultDay = einAll[i][1];
+  }
   const months = [];
   for (let r = 1; r < mVals.length; r++) {
     const a = mVals[r][0];
@@ -785,6 +810,7 @@ function buildPlanResponse() {
     const sparrateRaw = g("sparrate");
     months.push({
       month: key,
+      start: isoOf(g("start")), end: isoOf(g("ende")), gehalt: isDate(g("gehalt")),
       sparrate: planNum(sparrateRaw),
       hasSparrate: sparrateRaw !== "" && sparrateRaw !== null,
       extra: planNum(g("extra")), herkunft: String(g("herkunft") || ""),
@@ -813,6 +839,8 @@ function buildPlanResponse() {
     reisebudget: findByLabel(fx, 3, 6, ["Reisebudget"]),
     topfRest: findByLabel(fx, 3, 6, ["Topf-Rest für Anschaffungen"])
   };
+  const cur = months.filter(function (m) { return m.month === nowKey; })[0];
+  plan.budget = { current: nowKey, start: cur ? cur.start : "", end: cur ? cur.end : "", defaultDay: defaultDay };
 
   // Alltagspuffer (Ø 3 / 6 Monate) und Anschaffungen (Ø 6 / 12 Monate) aus dem Block ab Zeile 14.
   // Ab Zeile 14, damit „Alltagspuffer“ nicht die Zeile „Alltagspuffer pro Monat“ oben trifft.
@@ -975,8 +1003,9 @@ function buildPlanResponse() {
     });
     // Anschaffungen aus dem Topf: Ø der letzten 12 Monate inkl. laufendem Monat (wie „Dashboard Sascha“ K4:M6)
     let sumTopf = 0, sumGemTopf = 0;
+    const nowY = Number(nowKey.slice(0, 4)), nowM = Number(nowKey.slice(5, 7)) - 1;
     for (let i = 0; i < 12; i++) {
-      const k = Utilities.formatDate(new Date(now.getFullYear(), now.getMonth() - i, 1), tz, "yyyy-MM");
+      const k = Utilities.formatDate(new Date(nowY, nowM - i, 1, 12), tz, "yyyy-MM");
       sumTopf += buckets[k] ? buckets[k].sonderTopf : 0;
       sumGemTopf += buckets[k] ? buckets[k].gemTopf / 2 : 0;
     }
@@ -1028,7 +1057,8 @@ function createJsonResponse(obj) {
  */
 function testFinanzplan() {
   const res = buildPlanResponse();
-  Logger.log("Monate: " + res.months.map(function (m) { return m.month; }).join(", "));
+  Logger.log("Monate: " + res.months.map(function (m) { return m.month + " (" + m.start + "–" + m.end + ")"; }).join(", "));
+  Logger.log("Budgetmonat: " + JSON.stringify(res.plan.budget));
   Logger.log("Plan: " + JSON.stringify(res.plan));
   Logger.log("Ziele: " + JSON.stringify(res.targets));
   Logger.log("Entnahmen (12 Mon.): " + res.withdrawals.length + " · Saldo Sonja: " + res.saldoSonja);

@@ -1,6 +1,10 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.23: Budgetmonat = Gehaltszyklus. Die Finanzplan-Karte zeigt den Zeitraum des Budgetmonats (Gehaltseingang bis
+ *   Tag vor dem nächsten Gehalt, aus dem Finanzplan „Monate“) und markiert den laufenden Budgetmonat. Nach dem Gehaltseingang
+ *   lässt sich schon der neue Monat wählen (Knopf „Zum laufenden Budgetmonat“). Familien-Karten bleiben im Kalendermonat.
+ *   Braucht Backend v3.23; mit älterem Backend bleibt alles wie in v3.22.
  * Neu in v3.22: Haken „🪣 Aus Topf bezahlt“ auch bei Typ „Gemeinsam einmalig“ (Anschaffung, ganz oder gar nicht). Solche Käufe
  *   (mein Anteil ½) stehen in der Finanzplan-Karte unter der Monatsbilanz und belasten sie nicht; der Block „Anschaffungen aus dem
  *   Topf“ zeigt persönlich + ½ gemeinsam. Braucht Backend v3.22; mit älterem Backend bleibt alles wie in v3.21.
@@ -54,7 +58,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.22';
+const APP_VERSION = '3.23';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1337,6 +1341,17 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
+  // Laufender Budgetmonat (Gehaltszyklus) aus dem Finanzplan; ohne Finanzplan bzw. älteres Backend = Kalendermonat
+  function budgetMonthKey() {
+    const b = planEnabled() && planData && planData.plan && planData.plan.budget;
+    return (b && b.current) || currentMonthKey();
+  }
+  // Spätester wählbarer Monat: Kalendermonat oder – nach dem Gehaltseingang – schon der neue Budgetmonat
+  function latestMonthKey() {
+    const b = budgetMonthKey(), c = currentMonthKey();
+    return b > c ? b : c;
+  }
+
   function monthName(key, short = false) {
     const [y, m] = key.split('-').map(Number);
     return short ? `${MONTH_SHORT[m - 1]} ${String(y).slice(2)}` : `${MONTH_NAMES[m - 1]} ${y}`;
@@ -1492,6 +1507,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderPlan() {
+    if (summaryMonth) monthNext.disabled = summaryMonth >= latestMonthKey(); // Budgetmonat kann nach dem Laden des Finanzplans weiter sein
     const show = planEnabled() && planData && planData.success;
     planCard.style.display = show ? 'flex' : 'none';
     if (!show) { summaryPlan.innerHTML = ''; return; }
@@ -1624,13 +1640,22 @@ document.addEventListener('DOMContentLoaded', () => {
           ${row('ETF inkl. Noah', m.etf)}
         </div>`;
     }
+    const runningBudget = summaryMonth === budgetMonthKey();
+    const rangeSub = (m && m.start && m.end)
+      ? `Budgetmonat ${escapeHtml(isoToGerman(m.start))} – ${escapeHtml(isoToGerman(m.end))}${runningBudget ? ' · <strong>läuft</strong>' : ''}. Beginnt mit dem Gehaltseingang${m.gehalt ? '' : ' (Standardtag; weicht das Gehalt ab, im Finanzplan „Monate“ Spalte U eintragen)'}. Ändert sich mit der Monatswahl oben.`
+      : 'Tatsächliche Werte dieses Monats. Ändern sich mit der Monatswahl oben.';
+    const jumpKey = budgetMonthKey();
+    const jumpHtml = (jumpKey !== summaryMonth && jumpKey > currentMonthKey() && summaryMonth === currentMonthKey())
+      ? `<button type="button" class="icon-btn" id="plan-jump-budget" style="align-self:flex-start;">→ Zum laufenden Budgetmonat ${escapeHtml(monthName(jumpKey))}</button>`
+      : '';
     const monthHtml = `
       <div class="plan-block ist">
         <div class="plan-block-head">
           <span class="plan-tag">Ist</span>
           <span class="plan-block-title">${escapeHtml(monthName(summaryMonth))}</span>
         </div>
-        <div class="plan-block-sub">Tatsächliche Werte dieses Monats. Ändern sich mit der Monatswahl oben.</div>
+        <div class="plan-block-sub">${rangeSub}</div>
+        ${jumpHtml}
         ${monthBody}
       </div>`;
 
@@ -1721,6 +1746,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const when = planData.generatedAt ? new Date(planData.generatedAt) : null;
     summaryPlan.innerHTML = monthHtml + calc + saldoHtml +
       `<div class="muted-note" style="text-align:left;">Aus deinem Sheet „Finanzplan“${when ? ` · Stand ${when.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}. Nur auf diesem Gerät sichtbar.</div>`;
+    const jumpBtn = document.getElementById('plan-jump-budget');
+    if (jumpBtn) jumpBtn.addEventListener('click', () => { summaryMonth = budgetMonthKey(); renderSummary(); });
   }
 
   // ---------- Gemeinsame Sonderzahlungen (Typ „Anschaffung“) ----------
@@ -1793,13 +1820,13 @@ document.addEventListener('DOMContentLoaded', () => {
   monthPrev.addEventListener('click', () => { summaryMonth = shiftMonth(summaryMonth || currentMonthKey(), -1); renderSummary(); });
   monthNext.addEventListener('click', () => {
     const next = shiftMonth(summaryMonth || currentMonthKey(), 1);
-    if (next <= currentMonthKey()) { summaryMonth = next; renderSummary(); }
+    if (next <= latestMonthKey()) { summaryMonth = next; renderSummary(); }
   });
 
   function renderSummary() {
     if (!summaryMonth) summaryMonth = currentMonthKey();
     monthLabel.textContent = monthName(summaryMonth);
-    monthNext.disabled = summaryMonth >= currentMonthKey();
+    monthNext.disabled = summaryMonth >= latestMonthKey();
 
     if (!sheetData) {
       summaryFamily.innerHTML = '<div class="empty-state">Noch keine Daten geladen.</div>';
