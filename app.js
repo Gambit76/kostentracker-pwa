@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.24: Topf-Entnahmen erscheinen in der Finanzplan-Karte im Budgetmonat (aus dem Finanzplan), nicht mehr im
+ *   Kalendermonat des Datums. Braucht Backend v3.24; mit älterem Backend wie bisher.
  * Neu in v3.23: Budgetmonat = Gehaltszyklus. Die Finanzplan-Karte zeigt den Zeitraum des Budgetmonats (Gehaltseingang bis
  *   Tag vor dem nächsten Gehalt, aus dem Finanzplan „Monate“) und markiert den laufenden Budgetmonat. Nach dem Gehaltseingang
  *   lässt sich schon der neue Monat wählen (Knopf „Zum laufenden Budgetmonat“). Familien-Karten bleiben im Kalendermonat.
@@ -58,7 +60,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.23';
+const APP_VERSION = '3.24';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1523,7 +1525,7 @@ document.addEventListener('DOMContentLoaded', () => {
       monthBody = '<div class="muted-note" style="text-align:left;">Für diesen Monat stehen noch keine Werte im Finanzplan.</div>';
     } else {
       const ok = m.netto >= 0;
-      const wd = (planData.withdrawals || []).filter(w => w.iso.slice(0, 7) === summaryMonth);
+      const wd = (planData.withdrawals || []).filter(w => (w.month || w.iso.slice(0, 7)) === summaryMonth);
       const wdList = wd.length
         ? `<div class="close-list">${wd.map(w => `<div><span>${escapeHtml(w.date)} · ${escapeHtml(w.purpose || 'Entnahme')}${w.planned ? '' : ' · ungeplant'}</span><span>${fmtEur(w.amount)}</span></div>`).join('')}</div>`
         : '';

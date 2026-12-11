@@ -1,8 +1,12 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.23 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.24 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.24:
+ *  - Topf-Entnahmen tragen den Budgetmonat aus „Entnahmen Topf“ Spalte F (withdrawals[].month) und werden danach
+ *    den Monaten zugeordnet (vorher Kalendermonat des Datums). Zusatzeinnahmen und Einzahlungen kommen schon über „Monate“.
  *
  * Neu in v3.23:
  *  - Budgetmonat = Gehaltszyklus: Der Finanzplan führt im Blatt „Monate“ den Gehaltseingang (Spalte „Gehaltseingang“,
@@ -138,7 +142,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.23"
+  VERSION: "3.24"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -879,11 +883,15 @@ function buildPlanResponse() {
   const withdrawals = [];
   if (eLast >= 5) {
     const cutoff = new Date(now.getFullYear() - 1, now.getMonth(), 1);
-    eSheet.getRange(5, 1, eLast - 4, 5).getValues().forEach(function (r) {
+    eSheet.getRange(5, 1, eLast - 4, 6).getValues().forEach(function (r) {
       const d = parseDateInput(r[0]);
       const amt = planNum(r[1]);
       if (!d || !amt || d < cutoff) return;
+      const bm = r[5]; // Spalte F „Monat (automatisch)“ = Budgetmonat
+      const month = isDate(bm) ? Utilities.formatDate(bm, tz, "yyyy-MM")
+        : (/^\d{4}-\d{2}$/.test(String(bm).trim()) ? String(bm).trim() : Utilities.formatDate(d, tz, "yyyy-MM"));
       withdrawals.push({
+        month: month,
         iso: Utilities.formatDate(d, tz, "yyyy-MM-dd"), date: Utilities.formatDate(d, tz, "dd.MM.yyyy"),
         amount: amt, purpose: String(r[2] || ""), planned: String(r[3] || "").toLowerCase() !== "nein", ref: String(r[4] || "")
       });
@@ -942,7 +950,7 @@ function buildPlanResponse() {
     });
     const bez = {};
     withdrawals.forEach(function (w) {
-      const k = w.iso.slice(0, 7);
+      const k = w.month || w.iso.slice(0, 7);
       if (!bez[k]) bez[k] = { reise: 0, ansch: 0, sonder: 0 };
       if (w.ref === "Reise") bez[k].reise += w.amount;
       else if (w.ref === "Anschaffung") bez[k].ansch += w.amount;
