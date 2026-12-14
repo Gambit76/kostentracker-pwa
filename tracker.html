@@ -842,6 +842,8 @@
     .set-h:not(:first-child) { border-top: 1px solid var(--line); padding-top: 14px; }
     .set-info { font-size: 0.9rem; }
     .set-note { font-size: 0.8rem; color: var(--muted); }
+    .brand { min-width: 0; }
+    .app-ver { flex: none; font-family: var(--f-num); font-size: 12px; color: var(--muted); white-space: nowrap; margin-right: -2px; }
   </style>
 </head>
 <body>
@@ -858,6 +860,7 @@
           <span class="status-dot" id="status-dot"></span>
           <span id="connection-text">Bereit</span>
         </div>
+        <span class="app-ver" id="hdr-version" aria-label="App-Version"></span>
         <button class="settings-btn" id="open-settings-btn" title="Einstellungen" aria-label="Einstellungen">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
@@ -1236,7 +1239,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.25"></script>
+  <script src="app.js?v=3.26"></script>
 
 </body>
 </html>
