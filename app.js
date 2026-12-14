@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.26: Versionsnummer dezent im Kopf neben dem Zahnrad (aus APP_VERSION), wie in Trainingslog/Ernährungslog.
+ *   Kein Backend-Update nötig.
  * Neu in v3.25: Finanzplan-Karte zeigt unter „davon Lebensmittel“ den Kaffee-Anteil (Happycoffee oder Betrag im Kommentar,
  *   z. B. „Kaffee 8,99“). Braucht Backend v3.25; mit älterem Backend fehlt nur die Zeile.
  * Neu in v3.24: Topf-Entnahmen erscheinen in der Finanzplan-Karte im Budgetmonat (aus dem Finanzplan), nicht mehr im
@@ -62,10 +64,11 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.25';
+const APP_VERSION = '3.26';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
+  { const h = document.getElementById('hdr-version'); if (h) h.textContent = 'v' + APP_VERSION; }
   const $ = (id) => document.getElementById(id);
 
   // ---------- Elements ----------
