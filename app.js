@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.25: Finanzplan-Karte zeigt unter „davon Lebensmittel“ den Kaffee-Anteil (Happycoffee oder Betrag im Kommentar,
+ *   z. B. „Kaffee 8,99“). Braucht Backend v3.25; mit älterem Backend fehlt nur die Zeile.
  * Neu in v3.24: Topf-Entnahmen erscheinen in der Finanzplan-Karte im Budgetmonat (aus dem Finanzplan), nicht mehr im
  *   Kalendermonat des Datums. Braucht Backend v3.24; mit älterem Backend wie bisher.
  * Neu in v3.23: Budgetmonat = Gehaltszyklus. Die Finanzplan-Karte zeigt den Zeitraum des Budgetmonats (Gehaltseingang bis
@@ -60,7 +62,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.24';
+const APP_VERSION = '3.25';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1567,6 +1569,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <h4>Variable Kosten</h4>
           ${line('Familie variabel (von dir bezahlt)', st.famVar.summe)}
           ${line('davon Lebensmittel', st.famVar.lebensmittel, { sub: 1, hideZero: 1 })}
+          ${line('&nbsp;&nbsp;inkl. Kaffee ☕', st.famVar.kaffee, { sub: 1, hideZero: 1 })}
           ${line('davon Gastro &amp; Ausgehen', st.famVar.gastro, { sub: 1, hideZero: 1 })}
           ${line('davon Drogerie &amp; Gesundheit', st.famVar.drogerie, { sub: 1, hideZero: 1 })}
           ${line('davon Kleidung', st.famVar.kleidung, { sub: 1, hideZero: 1 })}

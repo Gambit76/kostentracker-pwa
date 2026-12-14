@@ -1,8 +1,12 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.24 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.25 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.25:
+ *  - Kaffee: „Quelle Variable Kosten“ Spalte N (Happycoffee oder Betrag im Kommentar, z. B. „Kaffee 8,99“) wird
+ *    pro Budgetmonat summiert und als stmt.famVar.kaffee geliefert (in Lebensmittel enthalten, nur Typ Familie, von dir bezahlt).
  *
  * Neu in v3.24:
  *  - Topf-Entnahmen tragen den Budgetmonat aus „Entnahmen Topf“ Spalte F (withdrawals[].month) und werden danach
@@ -142,7 +146,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.24"
+  VERSION: "3.25"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -916,10 +920,10 @@ function buildPlanResponse() {
     const notMonthly = function (z) { return z !== "Monatlich"; };
     const qSheet = sh("Quelle Variable Kosten");
     const qLast = qSheet.getLastRow();
-    const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, 13).getValues() : [];
+    const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, Math.max(13, Math.min(14, qSheet.getLastColumn()))).getValues() : [];
     const buckets = {};
     const bk = function (key) {
-      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0, gemTopf: 0 };
+      if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, kaffee: 0, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0, gemTopf: 0 };
       return buckets[key];
     };
     q.forEach(function (r) {
@@ -936,7 +940,7 @@ function buildPlanResponse() {
         return;
       }
       if (payer !== person) return;
-      if (typ === "Familie") { b.famVar += amt; b.famCat[cat] = (b.famCat[cat] || 0) + amt; }
+      if (typ === "Familie") { b.famVar += amt; b.famCat[cat] = (b.famCat[cat] || 0) + amt; b.kaffee += planNum(r[13]) || 0; } // Spalte N: Kaffee
       else if (typ === "Reise") { b.reise += amt; }
       else if (typ === "Persönlich") {
         b.persAll += amt;
@@ -996,7 +1000,7 @@ function buildPlanResponse() {
           sparTopf: sparTopf, sparTopfIst: !!m.hasSparrate, etf: etf, summe: summeFix, frei: frei, nichtMonatlich: nichtMonatlich },
         famVar: { summe: round2(b.famVar), lebensmittel: round2(fc["Lebensmittel"] || 0), gastro: round2(fc["Gastro & Ausgehen"] || 0),
           drogerie: round2(fc["Drogerie & Gesundheit"] || 0), kleidung: round2(fc["Kleidung"] || 0), spende: round2(fc["Spende"] || 0),
-          sonstiges: famRest(["Lebensmittel", "Gastro & Ausgehen", "Drogerie & Gesundheit", "Kleidung", "Spende"]) },
+          sonstiges: famRest(["Lebensmittel", "Gastro & Ausgehen", "Drogerie & Gesundheit", "Kleidung", "Spende"]), kaffee: round2(b.kaffee) },
         pers: { summe: persAlltag, bargeld: round2(pc["Bargeld"] || 0), kleidung: round2(pc["Kleidung"] || 0), gastro: round2(pc["Gastro & Ausgehen"] || 0),
           drogerie: round2(pc["Drogerie & Gesundheit"] || 0), spende: round2(pc["Spende"] || 0),
           sonstiges: round2(persAlltag - (pc["Bargeld"] || 0) - (pc["Kleidung"] || 0) - (pc["Gastro & Ausgehen"] || 0) - (pc["Drogerie & Gesundheit"] || 0) - (pc["Spende"] || 0)) },
