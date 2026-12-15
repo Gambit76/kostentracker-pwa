@@ -1,8 +1,13 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.25 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.27 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.27:
+ *  - plan.echterFreiraum: „Echter Freiraum pro Monat“ aus der Fixkostenübersicht (Alltagspuffer Ø 3 Mon.
+ *    + Topf-Zufluss Anschaffungen & Sonstiges − alle Anschaffungen Ø 12 Mon. aus Alltag und Topf).
+ *    plan.anschaffungenGesamt12 = „Ø Anschaffungen gesamt (12 Mon., inkl. Topf …)“, plan.topfZuflussAnsch = Topf-Zufluss.
  *
  * Neu in v3.25:
  *  - Kaffee: „Quelle Variable Kosten“ Spalte N (Happycoffee oder Betrag im Kommentar, z. B. „Kaffee 8,99“) wird
@@ -146,7 +151,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.25"
+  VERSION: "3.27"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -842,6 +847,9 @@ function buildPlanResponse() {
     freiraum: findByLabel(fx, 0, 1, ["Alltagspuffer pro Monat", "Freiraum pro Monat"]),
     anschaffungenSchnitt: findByLabel(fx, 0, 1, ["Ø Anschaffungen pro Monat", "Zum Vergleich"]),
     restpuffer: findByLabel(fx, 0, 1, ["Restpuffer nach Anschaffungen"]),
+    echterFreiraum: findByLabel(fx, 0, 1, ["Echter Freiraum"]),
+    anschaffungenGesamt12: findByLabel(fx, 3, 6, ["Ø Anschaffungen gesamt"]),
+    topfZuflussAnsch: findByLabel(fx, 3, 6, ["Topf-Zufluss Anschaffungen"]),
     ruecklage: findByLabel(fx, 3, 6, ["Rücklage pro Monat"]),
     sparrate: findByLabel(fx, 3, 6, ["Sparrate Topf"]),
     reisebudget: findByLabel(fx, 3, 6, ["Reisebudget"]),

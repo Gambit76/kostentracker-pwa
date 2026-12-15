@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.27: Finanzplan-Karte zeigt „Echter Freiraum pro Monat“ (Alltagspuffer Ø 3 Mon. + Topf-Zufluss Anschaffungen
+ *   − alle Anschaffungen Ø 12 Mon. aus Alltag und Topf), gleiche Zahl wie Fixkostenübersicht/Dashboard Sascha.
+ *   Braucht Backend v3.27; mit älterem Backend fehlt nur der neue Block.
  * Neu in v3.26: Versionsnummer dezent im Kopf neben dem Zahnrad (aus APP_VERSION), wie in Trainingslog/Ernährungslog.
  *   Kein Backend-Update nötig.
  * Neu in v3.25: Finanzplan-Karte zeigt unter „davon Lebensmittel“ den Kaffee-Anteil (Happycoffee oder Betrag im Kommentar,
@@ -64,7 +67,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.26';
+const APP_VERSION = '3.27';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1722,6 +1725,16 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="muted-note" style="text-align:left;">Minus = du holst mehr aus dem Topf, als du dafür einzahlst. Der Haken „Aus Topf“ gilt seit Dezember 2026, der Durchschnitt baut sich erst auf. Laufender Monat: ${fmtEur(at.aktuellerMonat || 0)}.</div>
         </div>` : '';
     const restKpi = (p.restpuffer !== null && p.restpuffer !== undefined) ? p.restpuffer : null;
+    const hasEchter = p.echterFreiraum !== null && p.echterFreiraum !== undefined;
+    const echterHtml = hasEchter ? `
+        <div class="plan-section">
+          <h4>Echter Freiraum</h4>
+          ${row('Alltagspuffer (Ø 3 Mon.)', p.freiraum)}
+          ${row('+ Topf-Zufluss Anschaffungen &amp; Sonstiges', p.topfZuflussAnsch)}
+          ${row('− Alle Anschaffungen (Ø 12 Mon., Alltag + Topf)', p.anschaffungenGesamt12)}
+          <div class="sum-row total"><span>Echter Freiraum / Monat</span><span class="val">${pf(p.echterFreiraum)}</span></div>
+          <div class="muted-note" style="text-align:left;">Was dir im Schnitt wirklich frei bleibt: der Alltagspuffer plus der Teil der Sparrate, der im Topf für Anschaffungen gedacht ist, minus alles, was du in den letzten 12 Monaten angeschafft hast (⭐ persönlich und ½ gemeinsam, egal ob aus Alltag oder Topf).</div>
+        </div>` : '';
     const calc = `
       <div class="plan-block plan">
         <div class="plan-block-head">
@@ -1731,13 +1744,16 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="plan-block-sub">Was in einem Monat mit durchschnittlichen variablen Kosten übrig bleibt. Gilt für jeden Monat gleich.</div>
         <div class="small-kpis two">
           <div class="small-kpi"><div class="k">Alltagspuffer / Monat</div><div class="v ${p.freiraum < 0 ? 'target-bad' : 'target-ok'}">${eur(p.freiraum)}</div></div>
-          ${restKpi !== null
+          ${hasEchter
+            ? `<div class="small-kpi"><div class="k">Echter Freiraum / Monat</div><div class="v">${pf(p.echterFreiraum)}</div></div>`
+            : restKpi !== null
             ? `<div class="small-kpi"><div class="k">Restpuffer nach Anschaffungen</div><div class="v">${pf(restKpi)}</div></div>`
             : `<div class="small-kpi"><div class="k">Ø Persönlich Alltag</div><div class="v">${eur(p.alltag)}</div></div>`}
         </div>
         ${alltagHtml}
         ${anschHtml}
         ${topfAnschHtml}
+        ${echterHtml}
         <div class="plan-section">
           <h4>So verteilt sich die Sparrate im Topf</h4>
           ${row('Sparrate', p.sparrate)}
