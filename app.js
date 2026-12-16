@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.29: Haken „Aus Topf bezahlt“ entfernt. Die App setzt ihn selbst: ⭐ Persönliche Anschaffung und „Gemeinsam
+ *   einmalig“ kommen immer aus dem Topf, Persönlich ohne ⭐ ist Alltag. Beim Bearbeiten bleibt der gespeicherte Wert alter
+ *   Einträge erhalten, solange Typ und ⭐ gleich bleiben. Kein Backend-Update nötig.
  * Neu in v3.28: Kennzahl „Echter Freiraum“ aus v3.27 wieder entfernt (zählte den Topf-Zufluss als Freiraum).
  *   Laufender Spielraum = Restpuffer, Topf-Entwicklung = Block „Anschaffungen aus dem Topf“. Kein Backend-Update nötig.
  * Neu in v3.26: Versionsnummer dezent im Kopf neben dem Zahnrad (aus APP_VERSION), wie in Trainingslog/Ernährungslog.
@@ -66,7 +69,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.28';
+const APP_VERSION = '3.29';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -141,11 +144,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const editComment = $('edit-comment');
   const editTripGroup = $('edit-trip-group');
   const editSpecialGroup = $('edit-special-group');
-  const editTopfGroup = $('edit-topf-group');
   const editSpecial = $('edit-special');
   const specialInput = $('special-input');
-  const topfInput = $('topf-input');
-  const editTopf = $('edit-topf');
   const editTrip = $('edit-trip');
   const editTripSelect = $('edit-trip-select');
   const editTypeTripOption = $('edit-type-trip');
@@ -896,7 +896,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (currentType === TYPE_TRIP) payload.trip = trip;
     const isSpecial = currentType === TYPE_PERSONAL && specialEnabled() && specialInput.checked;
     if (isSpecial) payload.special = true;
-    const isTopf = (currentType === TYPE_PERSONAL || currentType === TYPE_SHARED) && topfEnabled() && topfInput.checked;
+    // v3.29: ⭐ Anschaffung und „Gemeinsam einmalig“ kommen immer aus dem Topf
+    const isTopf = topfEnabled() && (isSpecial || currentType === TYPE_SHARED);
     if (isTopf) payload.topf = true;
 
     if (!navigator.onLine) {
@@ -1010,7 +1011,6 @@ document.addEventListener('DOMContentLoaded', () => {
     positionInput.value = '';
     commentInput.value = '';
     specialInput.checked = false;
-    topfInput.checked = false;
     commentBox.classList.remove('open');
     commentIcon.textContent = '＋';
     syncChipSelection();
@@ -1180,7 +1180,6 @@ document.addEventListener('DOMContentLoaded', () => {
       ? entry.type : TYPE_FAMILY;
     renderEditTripSelect(entry.trip || '');
     editSpecial.checked = !!entry.special;
-    editTopf.checked = !!entry.topf;
     updateEditTripGroup();
     editComment.value = entry.comment || '';
     editRowNote.textContent = entry.id ? `ID ${entry.id} · Zeile ${entry.row} im Sheet` : `Zeile ${entry.row} im Sheet`;
@@ -1192,7 +1191,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTrip = editType.value === TYPE_TRIP;
     editTripGroup.style.display = isTrip ? 'flex' : 'none';
     editSpecialGroup.style.display = editType.value === TYPE_PERSONAL && specialEnabled() ? 'flex' : 'none';
-    editTopfGroup.style.display = (editType.value === TYPE_PERSONAL || editType.value === TYPE_SHARED) && topfEnabled() ? 'flex' : 'none';
     if (isTrip && editTripSelect.options.length <= 1) renderEditTripSelect(store.get('kostentracker_trip', '') || '');
   }
   editType.addEventListener('change', updateEditTripGroup);
@@ -1262,7 +1260,13 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       if (tripsEnabled()) entryBody.trip = editTripName;
       if (specialEnabled()) entryBody.special = editType.value === TYPE_PERSONAL && editSpecial.checked;
-      if (topfEnabled()) entryBody.topf = (editType.value === TYPE_PERSONAL || editType.value === TYPE_SHARED) && editTopf.checked;
+      if (topfEnabled()) {
+        // v3.29: kein Haken mehr. Typ und ⭐ unverändert → gespeicherten Wert behalten (alte Käufe aus dem Gehalt bleiben so),
+        // sonst ableiten: ⭐ Anschaffung und „Gemeinsam einmalig“ = aus dem Topf
+        const newSpecial = editType.value === TYPE_PERSONAL && editSpecial.checked;
+        const unchanged = editType.value === editingEntry.type && newSpecial === !!editingEntry.special;
+        entryBody.topf = unchanged ? !!editingEntry.topf : (newSpecial || editType.value === TYPE_SHARED);
+      }
       const result = await apiPost({
         action: 'update',
         id: editingEntry.id || undefined,
