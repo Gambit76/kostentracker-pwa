@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.30: „Girokonto, rechnerisch“ wie im Dashboard Finanzplan: Block „Aus dem Topf bezahlt“, Ausgleich von Sonja und
+ *   Kontostand. Braucht Backend v3.26; mit älterem Backend wie bisher.
  * Neu in v3.29: Haken „Aus Topf bezahlt“ entfernt. Die App setzt ihn selbst: ⭐ Persönliche Anschaffung und „Gemeinsam
  *   einmalig“ kommen immer aus dem Topf, Persönlich ohne ⭐ ist Alltag. Beim Bearbeiten bleibt der gespeicherte Wert alter
  *   Einträge erhalten, solange Typ und ⭐ gleich bleiben. Kein Backend-Update nötig.
@@ -69,7 +71,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.29';
+const APP_VERSION = '3.30';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1623,7 +1625,18 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('＋ Zusatzeinnahmen', st.giro.zusatz, { hideZero: 1 })}
           ${line('＋ Entnahmen Topf', st.giro.entnahmen, { hideZero: 1 })}
           ${line('− Extra-Einzahlungen Topf', st.giro.extra, { hideZero: 1 })}
+          ${st.giro.ausTopf ? `${line('− Aus dem Topf bezahlt', st.giro.ausTopf.summe, { hideZero: 1 })}
+          ${line('davon Fixkosten mit Rücklage', st.giro.ausTopf.fixkosten, { sub: 1, hideZero: 1 })}
+          ${line('davon ⭐ Käufe', st.giro.ausTopf.sonder, { sub: 1, hideZero: 1 })}
+          ${line('davon Rücklage-Käufe', st.giro.ausTopf.ruecklage, { sub: 1, hideZero: 1 })}
+          ${line('davon gemeinsame Anschaffungen (voll)', st.giro.ausTopf.gemeinsam, { sub: 1, hideZero: 1 })}
+          ${line('davon gemeinsame Sonderzahlungen (voll)', st.giro.ausTopf.sonderzahlungen, { sub: 1, hideZero: 1 })}
+          ${line('＋ Ausgleich von Sonja', st.giro.ausgleich, { hideZero: 1 })}` : ''}
           ${line('Veränderung Girokonto', st.giro.veraenderung, { total: 1, signed: 1 })}
+          ${typeof st.giro.kontoRechnerisch === 'number' ? `${line('Kontostand vor Gehaltseingang', st.giro.kontoVor)}
+          ${line('Kontostand, rechnerisch', st.giro.kontoRechnerisch, { key: 1 })}
+          ${typeof st.giro.kontoNach === 'number' ? `${line('Kontostand vor nächstem Gehalt (echt)', st.giro.kontoNach)}
+          ${line('Abweichung (ungetrackt)', st.giro.abweichung, { signed: 1 })}` : ''}` : ''}
         </div>` : '';
       monthBody = st ? stmtHtml : `
         <div class="small-kpis two">
