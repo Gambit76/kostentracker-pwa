@@ -1,10 +1,10 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.26 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.28 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
  *
- * Neu in v3.26:
+ * Neu in v3.28 (ersetzt v3.25 bis v3.27; plan.echterFreiraum aus v3.27 ist entfallen, die App nutzt es nicht mehr):
  *  - Girokonto wie „Dashboard Finanzplan“ Zeilen 63–79: stmt.giro enthält „Aus dem Topf bezahlt“ (Rücklage-Fixkosten,
  *    ⭐-Käufe, Rücklage-Käufe, gemeinsame Anschaffungen und Sonderzahlungen je in voller Höhe), den Ausgleich von Sonja
  *    („Monate“, Spalte „Ausgleich von Sonja aufs Giro“) und den Kontostand. „veraenderung“ rechnet damit.
@@ -151,7 +151,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.26"
+  VERSION: "3.28"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };

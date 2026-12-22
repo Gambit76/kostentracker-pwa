@@ -2,7 +2,7 @@
  * Kostentracker PWA - Client Logic
  *
  * Neu in v3.30: „Girokonto, rechnerisch“ wie im Dashboard Finanzplan: Block „Aus dem Topf bezahlt“, Ausgleich von Sonja und
- *   Kontostand. Braucht Backend v3.26; mit älterem Backend wie bisher.
+ *   Kontostand. Braucht Backend v3.28; mit älterem Backend wie bisher.
  * Neu in v3.29: Haken „Aus Topf bezahlt“ entfernt. Die App setzt ihn selbst: ⭐ Persönliche Anschaffung und „Gemeinsam
  *   einmalig“ kommen immer aus dem Topf, Persönlich ohne ⭐ ist Alltag. Beim Bearbeiten bleibt der gespeicherte Wert alter
  *   Einträge erhalten, solange Typ und ⭐ gleich bleiben. Kein Backend-Update nötig.
