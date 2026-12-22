@@ -1,8 +1,13 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.25 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.26 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ *
+ * Neu in v3.26:
+ *  - Girokonto wie „Dashboard Finanzplan“ Zeilen 63–79: stmt.giro enthält „Aus dem Topf bezahlt“ (Rücklage-Fixkosten,
+ *    ⭐-Käufe, Rücklage-Käufe, gemeinsame Anschaffungen und Sonderzahlungen je in voller Höhe), den Ausgleich von Sonja
+ *    („Monate“, Spalte „Ausgleich von Sonja aufs Giro“) und den Kontostand. „veraenderung“ rechnet damit.
  *
  * Neu in v3.25:
  *  - Kaffee: „Quelle Variable Kosten“ Spalte N (Happycoffee oder Betrag im Kommentar, z. B. „Kaffee 8,99“) wird
@@ -146,7 +151,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.25"
+  VERSION: "3.26"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
@@ -787,7 +792,8 @@ function buildPlanResponse() {
     lebensmittel: col("lebensmittel"), etf: col("etf"), extra: col("extra-einzahlungen"),
     herkunft: col("herkunft"), sonder: col("persönlich sonderausgaben", "sonderausgaben"),
     zusatz: col("zusatzeinnahmen gesamt"), topfBezahlt: col("aus topf bezahlt"),
-    gehalt: col("gehaltseingang"), start: col("start budgetmonat"), ende: col("ende budgetmonat")
+    gehalt: col("gehaltseingang"), start: col("start budgetmonat"), ende: col("ende budgetmonat"),
+    ausgleich: col("ausgleich von sonja"), kontoVor: col("kontostand giro vor gehaltseingang")
   };
   const now = new Date();
   const isDate = function (v) { return Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v); };
@@ -808,6 +814,10 @@ function buildPlanResponse() {
     if (lbl.indexOf("budgetmonat: standard-gehaltstag") === 0 && typeof einAll[i][1] === "number") defaultDay = einAll[i][1];
   }
   const months = [];
+  const konto = function (row) {
+    const v = C.kontoVor >= 0 && row < mVals.length ? mVals[row][C.kontoVor] : "";
+    return typeof v === "number" ? round2(v) : null;
+  };
   for (let r = 1; r < mVals.length; r++) {
     const a = mVals[r][0];
     let key = "";
@@ -827,7 +837,9 @@ function buildPlanResponse() {
       sonstige: planNum(g("sonstige")), sonder: planNum(g("sonder")), gemeinsam: planNum(g("gemeinsam")),
       kleidung: planNum(g("kleidung")), bargeld: planNum(g("bargeld")),
       lebensmittel: planNum(g("lebensmittel")), etf: planNum(g("etf")),
-      zusatz: planNum(g("zusatz")), topfBezahlt: planNum(g("topfBezahlt"))
+      zusatz: planNum(g("zusatz")), topfBezahlt: planNum(g("topfBezahlt")),
+      ausgleich: planNum(g("ausgleich")),
+      kontoVor: konto(r), kontoNach: konto(r + 1) // kontoNach = Kontostand vor dem nächsten Gehalt (Zeile des Folgemonats)
     });
   }
 
@@ -970,6 +982,23 @@ function buildPlanResponse() {
         if (lbl.indexOf("Monatlicher Zufluss") === 0) zufluss = planNum(ta[i][2]); // Spalte „Anschaffungen & Sonstiges“
       }
     } catch (e) { /* Topf-Aufteilung optional */ }
+    // Gemeinsame Sonderzahlungen ohne Anschaffungen (z. B. BK-Abrechnung), von mir bezahlt, Zahlungsdatum im Budgetmonat
+    const sonderZahlungen = [];
+    const szSheet = findSheet(ss, "Gemeinsame Sonderzahlungen");
+    if (szSheet && szSheet.getLastRow() >= 6) {
+      const sz = szSheet.getRange(5, 1, szSheet.getLastRow() - 4, szSheet.getLastColumn()).getValues();
+      const szCol = function (label) {
+        return sz[0].findIndex(function (h) { return String(h || "").toLowerCase().indexOf(label) === 0; });
+      };
+      const cArt = szCol("art"), cPayer = szCol("bezahlt von");
+      const pairs = [[szCol("anzahlung (€)"), szCol("anzahlung am")], [szCol("rest- oder einmalzahlung"), szCol("rest am")]];
+      sz.slice(1).forEach(function (r) {
+        if (cArt < 0 || cPayer < 0 || r[cPayer] !== person || r[cArt] === "Anschaffung") return;
+        pairs.forEach(function (p) {
+          if (p[0] >= 0 && p[1] >= 0 && typeof r[p[0]] === "number" && isDate(r[p[1]])) sonderZahlungen.push({ iso: isoOf(r[p[1]]), amount: r[p[0]] });
+        });
+      });
+    }
     const einnahmen = round2((plan.netto || 0) + (plan.kindergeld || 0));
     months.forEach(function (m) {
       const mi = Number(m.month.slice(5, 7)) - 1;
@@ -993,6 +1022,13 @@ function buildPlanResponse() {
       const gem = round2(b.gem / 2);
       const gemTopf = round2(b.gemTopf / 2);
       const bilanz = round2(bilanzVor - gem - b.sonder - b.reise);
+      const gemSonder = round2(sonderZahlungen.reduce(function (t, z) {
+        return m.start && m.end && z.iso >= m.start && z.iso <= m.end ? t + z.amount : t;
+      }, 0));
+      const ruecklageFix = round2(b.ruecklage - b.sonderTopf);
+      const ausTopf = round2(nichtMonatlich + b.sonderTopf + ruecklageFix + b.gemTopf + gemSonder);
+      const veraenderung = round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0) - ausTopf + (m.ausgleich || 0));
+      const kontoRechnerisch = m.kontoVor ? round2(m.kontoVor + veraenderung) : null;
       const be = bez[m.month] || { reise: 0, ansch: 0, sonder: 0 };
       m.stmt = {
         einnahmen: { netto: plan.netto || 0, kindergeld: plan.kindergeld || 0, summe: einnahmen, zusatz: m.zusatz || 0 },
@@ -1005,12 +1041,16 @@ function buildPlanResponse() {
           drogerie: round2(pc["Drogerie & Gesundheit"] || 0), spende: round2(pc["Spende"] || 0),
           sonstiges: round2(persAlltag - (pc["Bargeld"] || 0) - (pc["Kleidung"] || 0) - (pc["Gastro & Ausgehen"] || 0) - (pc["Drogerie & Gesundheit"] || 0) - (pc["Spende"] || 0)) },
         alltag: alltag, bilanzVor: bilanzVor, gemeinsam: gem, gemeinsamTopf: gemTopf, sonder: round2(b.sonder), reisen: round2(b.reise),
-        bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: round2(b.ruecklage - b.sonderTopf),
+        bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: ruecklageFix,
         topf: { sparrate: sparTopf, extra: m.extra || 0, herkunft: m.herkunft || "", entnahmen: m.entnahmen || 0,
           reise: round2(be.reise), anschaffung: round2(be.ansch), sonderzahlung: round2(be.sonder), ungeplant: m.ungeplant || 0,
           netto: m.netto, stand: m.topf, split: m.month === nowKey ? split : null },
         giro: { bilanz: bilanz, zusatz: m.zusatz || 0, entnahmen: m.entnahmen || 0, extra: m.extra || 0,
-          veraenderung: round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0)) }
+          ausTopf: { summe: ausTopf, fixkosten: nichtMonatlich, sonder: round2(b.sonderTopf), ruecklage: ruecklageFix,
+            gemeinsam: round2(b.gemTopf), sonderzahlungen: gemSonder },
+          ausgleich: m.ausgleich || 0, veraenderung: veraenderung,
+          kontoVor: m.kontoVor, kontoRechnerisch: kontoRechnerisch, kontoNach: m.kontoNach,
+          abweichung: kontoRechnerisch !== null && m.kontoNach !== null ? round2(m.kontoNach - kontoRechnerisch) : null }
       };
     });
     // Anschaffungen aus dem Topf: Ø der letzten 12 Monate inkl. laufendem Monat (wie „Dashboard Sascha“ K4:M6)
