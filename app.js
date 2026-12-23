@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.31: Im Sheet „Reisen“ (Reiter „Reise anlegen“) angelegte Reisen stehen sofort in der Reise-Auswahl, auch ohne
+ *   Ausgaben. Kein Backend-Update nötig (Namen kommen aus tripSettlements).
  * Neu in v3.30: „Girokonto, rechnerisch“ wie im Dashboard Finanzplan: Block „Aus dem Topf bezahlt“, Ausgleich von Sonja und
  *   Kontostand. Braucht Backend v3.26; mit älterem Backend wie bisher.
  * Neu in v3.29: Haken „Aus Topf bezahlt“ entfernt. Die App setzt ihn selbst: ⭐ Persönliche Anschaffung und „Gemeinsam
@@ -71,7 +73,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.30';
+const APP_VERSION = '3.31';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -534,7 +536,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---------- Reisen ----------
   function knownTrips() {
     const fromSheet = ((sheetData && sheetData.trips) || []).map(t => t.name).filter(n => n && n !== 'Ohne Namen');
-    return [...new Set([...localTrips, ...fromSheet])]
+    // Im Sheet „Reisen“ angelegte Reisen, auch wenn noch keine Ausgabe gebucht ist
+    const planned = Object.keys((sheetData && sheetData.tripSettlements) || {});
+    return [...new Set([...localTrips, ...fromSheet, ...planned])]
       .sort((a, b) => (a < b ? 1 : -1)); // "JJJJ-MM Name" → neueste zuerst
   }
 
