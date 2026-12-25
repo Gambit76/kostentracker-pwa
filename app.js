@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.32: Haken „💶 Bar bezahlt“ bei allen Typen (Spalte K im Sheet), auch im Bearbeiten-Dialog. Bar bezahlte Einträge
+ *   zählen nicht in Monatssummen und Finanzplan (die Bargeld-Abhebung zählt schon), nur als Info-Zeile. Reise-Summen
+ *   enthalten sie weiter. Erscheint erst, wenn das Backend v3.29 läuft (features enthält "bar").
  * Neu in v3.31: Im Sheet „Reisen“ (Reiter „Reise anlegen“) angelegte Reisen stehen sofort in der Reise-Auswahl, auch ohne
  *   Ausgaben. Kein Backend-Update nötig (Namen kommen aus tripSettlements).
  * Neu in v3.30: „Girokonto, rechnerisch“ wie im Dashboard Finanzplan: Block „Aus dem Topf bezahlt“, Ausgleich von Sonja und
@@ -73,7 +76,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.31';
+const APP_VERSION = '3.32';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -150,6 +153,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const editSpecialGroup = $('edit-special-group');
   const editSpecial = $('edit-special');
   const specialInput = $('special-input');
+  const editBarGroup = $('edit-bar-group');
+  const editBar = $('edit-bar');
+  const barInput = $('bar-input');
   const editTrip = $('edit-trip');
   const editTripSelect = $('edit-trip-select');
   const editTypeTripOption = $('edit-type-trip');
@@ -507,6 +513,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('special'));
   }
 
+  // Läuft im Backend schon v3.29 (kennt Spalte K „Bar“)?
+  function barEnabled() {
+    return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('bar'));
+  }
+  // Die Abhebung selbst ist der Mittelabfluss vom Konto und darf nie als „bar bezahlt“ aus den Summen fallen
+  function isWithdrawal(position) { return /bargeld|geldautomat|abhebung/i.test(position || ''); }
+
   function setType(type) {
     let persist = true;
     if ((type === TYPE_TRIP || type === TYPE_SHARED) && !typeEnabled(type)) { type = TYPE_FAMILY; persist = false; }
@@ -590,6 +603,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('shared-enabled', sharedOn);
     document.body.classList.toggle('special-enabled', specialEnabled());
     document.body.classList.toggle('topf-enabled', topfEnabled());
+    document.body.classList.toggle('bar-enabled', barEnabled());
     // Reihenfolge im Bearbeiten-Dialog: Familie, Persönlich, Reise, Anschaffung
     editTypeTripOption.remove();
     editTypeSharedOption.remove();
@@ -825,10 +839,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (!m.trip) m.trip = {};
     if (!m.shared) m.shared = {};
-    const bucket = entry.type === TYPE_PERSONAL ? m.personal
-      : entry.type === TYPE_TRIP ? m.trip
-      : entry.type === TYPE_SHARED ? m.shared
-      : m.family;
+    // Bar bezahlt: nur informativ in m.cash (wie im Backend)
+    if (entry.bar && !m.cash) m.cash = { family: {}, personal: {}, trip: {}, shared: {} };
+    const target = entry.bar ? m.cash : m;
+    const bucket = entry.type === TYPE_PERSONAL ? target.personal
+      : entry.type === TYPE_TRIP ? target.trip
+      : entry.type === TYPE_SHARED ? target.shared
+      : target.family;
     bucket[entry.paidBy] = Math.round(((bucket[entry.paidBy] || 0) + sign * entry.amount) * 100) / 100;
     m.count += sign;
     if (entry.type === TYPE_TRIP) adjustTrip(entry, sign);
@@ -882,6 +899,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const isBar = barEnabled() && barInput.checked;
+    if (isBar && isWithdrawal(position)) {
+      showToast('Bargeld-Abhebung bitte ohne „Bar bezahlt“ speichern.', '💶', 'error', 4500);
+      return;
+    }
+
     const config = getApiConfig();
     if (!config.apiUrl) {
       openSettings();
@@ -903,8 +926,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const isSpecial = currentType === TYPE_PERSONAL && specialEnabled() && specialInput.checked;
     if (isSpecial) payload.special = true;
     // v3.29: ⭐ Anschaffung und „Gemeinsam einmalig“ kommen immer aus dem Topf
-    const isTopf = topfEnabled() && (isSpecial || currentType === TYPE_SHARED);
+    const isTopf = topfEnabled() && !isBar && (isSpecial || currentType === TYPE_SHARED);
     if (isTopf) payload.topf = true;
+    if (isBar) payload.bar = true;
 
     if (!navigator.onLine) {
       queueEntry(payload);
@@ -926,7 +950,7 @@ document.addEventListener('DOMContentLoaded', () => {
           : currentType === TYPE_TRIP ? `Reise ${trip}`
           : currentType === TYPE_SHARED && isTopf ? 'Gemeinsam einmalig (aus Topf) gespeichert'
           : currentType === TYPE_SHARED ? 'Gemeinsam einmalig gespeichert' : 'Im Sheet gespeichert';
-        showToast(`${label}: ${position} ${fmtEur(numericAmount)}`, '✅', 'success');
+        showToast(`${label}${isBar ? ' (bar)' : ''}: ${position} ${fmtEur(numericAmount)}`, '✅', 'success');
         // Anzeige-Fehler dürfen einen gespeicherten Eintrag nie in die Offline-Warteschlange schieben
         try {
           if (trip) rememberTrip(trip);
@@ -1017,6 +1041,7 @@ document.addEventListener('DOMContentLoaded', () => {
     positionInput.value = '';
     commentInput.value = '';
     specialInput.checked = false;
+    barInput.checked = false;
     commentBox.classList.remove('open');
     commentIcon.textContent = '＋';
     syncChipSelection();
@@ -1074,6 +1099,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (personal) meta.push((entry.special ? 'Persönlich · ⭐ Anschaffung' : 'Persönlich') + (entry.topf ? ' · 🪣 aus Topf' : ''));
     if (isTrip) meta.push('✈️ ' + (entry.trip || 'Reise'));
     if (isShared) meta.push('🛋️ Gemeinsam einmalig (je 50 %)' + (entry.topf ? ' · 🪣 aus Topf' : ''));
+    if (entry.bar) meta.push('💶 bar');
     if (entry.comment) meta.push(entry.comment);
     if (pending) meta.push('⏳ wartet auf Sync');
     const cls = personal ? 'personal' : isTrip ? 'trip' : isShared ? 'shared' : 'family';
@@ -1105,7 +1131,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderHistory() {
     const pending = offlineQueue.map(q => ({
       position: q.position, amount: q.amount, paidBy: q.paidBy, type: q.type || TYPE_FAMILY,
-      trip: q.trip || '', comment: q.comment, special: !!q.special, topf: !!q.topf, iso: germanToIso(q.date), pending: true
+      trip: q.trip || '', comment: q.comment, special: !!q.special, topf: !!q.topf, bar: !!q.bar, iso: germanToIso(q.date), pending: true
     })).filter(matchesFilter);
 
     if (!sheetData) {
@@ -1186,6 +1212,8 @@ document.addEventListener('DOMContentLoaded', () => {
       ? entry.type : TYPE_FAMILY;
     renderEditTripSelect(entry.trip || '');
     editSpecial.checked = !!entry.special;
+    editBar.checked = !!entry.bar;
+    editBarGroup.style.display = barEnabled() ? 'flex' : 'none';
     updateEditTripGroup();
     editComment.value = entry.comment || '';
     editRowNote.textContent = entry.id ? `ID ${entry.id} · Zeile ${entry.row} im Sheet` : `Zeile ${entry.row} im Sheet`;
@@ -1251,6 +1279,11 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Bitte einen Reisenamen angeben.', '✈️', 'error');
       return;
     }
+    const newBar = barEnabled() && editBar.checked;
+    if (newBar && isWithdrawal(position)) {
+      showToast('Bargeld-Abhebung bitte ohne „Bar bezahlt“ speichern.', '💶', 'error', 4500);
+      return;
+    }
     if (!navigator.onLine) {
       showToast('Bearbeiten geht nur online.', '📡', 'warning');
       return;
@@ -1270,9 +1303,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // v3.29: kein Haken mehr. Typ und ⭐ unverändert → gespeicherten Wert behalten (alte Käufe aus dem Gehalt bleiben so),
         // sonst ableiten: ⭐ Anschaffung und „Gemeinsam einmalig“ = aus dem Topf
         const newSpecial = editType.value === TYPE_PERSONAL && editSpecial.checked;
-        const unchanged = editType.value === editingEntry.type && newSpecial === !!editingEntry.special;
-        entryBody.topf = unchanged ? !!editingEntry.topf : (newSpecial || editType.value === TYPE_SHARED);
+        const unchanged = editType.value === editingEntry.type && newSpecial === !!editingEntry.special && newBar === !!editingEntry.bar;
+        entryBody.topf = unchanged ? !!editingEntry.topf : !newBar && (newSpecial || editType.value === TYPE_SHARED);
       }
+      if (barEnabled()) entryBody.bar = newBar;
       const result = await apiPost({
         action: 'update',
         id: editingEntry.id || undefined,
@@ -1489,7 +1523,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ${cur ? rowHtml(cur, 'running', monthName(cur.k, true) + '* (läuft)') : ''}
       ${rows.map(r => rowHtml(r)).join('')}
       <div class="sum-row total"><span>Ø 6 Monate</span><span class="val">${fmtEur(avgT)}</span></div>
-      <div class="muted-note" style="text-align:left;">Ø je Art: ${TOTAL_PARTS.map((p, i) => `${p.label} ${fmtEur(avgParts[i])}`).join(' · ')}. Alle Einträge im Sheet, Sascha und Sonja zusammen. Reisen zählen im Monat der Buchung.</div>`;
+      <div class="muted-note" style="text-align:left;">Ø je Art: ${TOTAL_PARTS.map((p, i) => `${p.label} ${fmtEur(avgParts[i])}`).join(' · ')}. Alle Einträge im Sheet, Sascha und Sonja zusammen. Reisen zählen im Monat der Buchung.${barEnabled() ? ' Ohne bar bezahlte Einträge, dafür mit den Bargeld-Abhebungen.' : ''}</div>`;
   }
 
   function targetSpan(val, target, max) {
@@ -1781,6 +1815,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (jumpBtn) jumpBtn.addEventListener('click', () => { summaryMonth = budgetMonthKey(); renderSummary(); });
   }
 
+  // Info-Zeile: bar bezahlt, nicht in den Summen darüber (die Bargeld-Abhebung zählt schon)
+  function cashRow(m, bucket, payer) {
+    const b = (m.cash && m.cash[bucket]) || {};
+    const sum = payer ? b[payer] || 0 : sumObj(b);
+    return sum > 0
+      ? `<div class="sum-row" style="font-size:0.88rem; color:var(--muted);"><span>💶 Bar bezahlt (Info, nicht enthalten)</span><span class="val">${fmtEur(sum)}</span></div>`
+      : '';
+  }
+
   // ---------- Gemeinsame Sonderzahlungen (Typ „Anschaffung“) ----------
   function renderShared(m) {
     sharedCard.style.display = sharedEnabled() ? 'flex' : 'none';
@@ -1794,12 +1837,13 @@ document.addEventListener('DOMContentLoaded', () => {
       last12 += Object.values(mm.shared || {}).reduce((a, b) => a + b, 0);
     }
     const items = list.length
-      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}${e.topf ? ' · 🪣 aus Topf' : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
+      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}${e.topf ? ' · 🪣 aus Topf' : ''}${e.bar ? ' · 💶 bar' : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
       : (total > 0 ? '' : '<div class="muted-note" style="text-align:left;">Keine gemeinsamen Sonderzahlungen in diesem Monat.</div>');
     summaryShared.innerHTML = `
       ${items}
       ${total > 0 ? `<div class="sum-row total"><span>Gesamt</span><span class="val">${fmtEur(total)}</span></div>
       <div class="sum-row"><span>je Person (50 %)</span><span class="val">${fmtEur(total / 2)}</span></div>` : ''}
+      ${cashRow(m, 'shared')}
       <div class="muted-note" style="text-align:left;">Zählt nicht im Ausgleich. Letzte 12 Monate: ${fmtEur(last12)} (je ${fmtEur(last12 / 2)})</div>`;
     summaryShared.innerHTML += sixMonthHtml('shared', {
       title: '📅 Letzte 6 Monate', colorSa: 'var(--c-shared)', colorSo: 'var(--c-shared-2)',
@@ -1904,6 +1948,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <div class="bar fam"><span style="width:${(fSonja / maxF) * 100}%"></span></div>
       </div>
       <div class="sum-row total"><span>Gesamt</span><span class="val">${fmtEur(fTotal)}</span></div>
+      ${cashRow(m, 'family')}
       ${settleHtml}`;
 
     const pSascha = m.personal.Sascha || 0;
@@ -1923,7 +1968,7 @@ document.addEventListener('DOMContentLoaded', () => {
     avgF /= 12; avgP /= 12;
 
     const sonderOwn = (sheetData.entries || [])
-      .filter(e => e.special && e.type === TYPE_PERSONAL && e.paidBy === currentPayer && e.iso && e.iso.slice(0, 7) === summaryMonth)
+      .filter(e => e.special && !e.bar && e.type === TYPE_PERSONAL && e.paidBy === currentPayer && e.iso && e.iso.slice(0, 7) === summaryMonth)
       .reduce((a, e) => a + (Number(e.amount) || 0), 0);
     const topfOwn = (sheetData.entries || [])
       .filter(e => e.topf && e.type === TYPE_PERSONAL && e.paidBy === currentPayer && e.iso && e.iso.slice(0, 7) === summaryMonth)
@@ -1941,7 +1986,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? `<div class="sum-row" style="font-size:0.88rem;"><span>＋ ½ gemeinsame Anschaffungen</span><span class="val">${fmtEur(sharedHalf)}</span></div>
          <div class="sum-row total"><span>Deine Kosten (${currentPayer})</span><span class="val">${fmtEur(ownTotal)}</span></div>`
       : '';
-    summaryPersonal.innerHTML = personRows + sonderRow + topfRow + sharedRows +
+    summaryPersonal.innerHTML = personRows + sonderRow + topfRow + sharedRows + cashRow(m, 'personal', currentPayer) +
       (pSascha + pSonja === 0 && sharedTotal === 0 ? '<div class="muted-note" style="text-align:left;">Noch keine persönlichen Kosten in diesem Monat. Zum Erfassen oben „Persönlich“ wählen.</div>' : '') +
       `<div class="muted-note" style="text-align:left;">Ø pro Monat (12 Monate): Familie ${fmtEur(avgF)} · Persönlich ${currentPayer} ${fmtEur(avgP)}</div>`;
     summaryPersonal.innerHTML += sixMonthHtml('personal', {

@@ -4,7 +4,11 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.14 (App) / 3.14 (Backend) – November 2026
+## 🆕 Version 3.32 (App) / 3.29 (Backend) – Dezember 2026
+- **Haken „💶 Bar bezahlt“** bei allen Typen, gespeichert in **Spalte K „Bar“** (Checkbox), auch im Bearbeiten-Dialog änderbar. Rein informativ: Bar bezahlte Einträge zählen nicht in Monatssummen und Finanzplan, weil schon die Bargeld-Abhebung zählt. Die Übersicht zeigt sie als Info-Zeile. Reise-Summen enthalten sie weiter (Ausgleich mit Sonja).
+- **Backend (`Code.gs`) neu bereitstellen**, erst dann erscheint der Haken.
+
+## Version 3.14 (App) / 3.14 (Backend) – November 2026
 - **Übersicht → Durchschnittsmonat** zeigt jetzt dieselben Zahlen und Namen wie das Dashboard Sascha: **Alltagspuffer** (Ø 3 / 6 Monate), **Anschaffungen** (⭐ persönlich und ½ gemeinsam, Ø 6 / 12 Monate) und **Restpuffer nach Anschaffungen** (Alltagspuffer Ø 3 Mon. − Anschaffungen Ø 12 Mon.). Der Block „Spielraum für Sonderausgaben“ entfällt.
 - „Sonderausgabe“ heißt überall **„Anschaffung“**; der Haken heißt **„⭐ Persönliche Anschaffung“** (Spalte I im Sheet bleibt).
 - **Backend (`Code.gs`) neu bereitstellen**, sonst zeigt die Karte nur Alltagspuffer ohne Anschaffungen. Das Script liest die neuen Beschriftungen aus „Sascha Monats-Fixkostenübersicht“.
