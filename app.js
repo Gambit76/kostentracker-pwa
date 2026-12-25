@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.34: Girokonto zeigt berufliche Reisekosten in zwei Zeilen (Erstattung der Firma, Kreditkarte) direkt unter den
+ *   Extra-Einzahlungen, wie „Dashboard Finanzplan“ Zeilen 71 und 72. Kein Backend-Update nötig (ab v3.30).
  * Neu in v3.33: Topf-Kategorie „Rücklage berufliche Reisekosten“ in der Finanzplan-Karte: Einzahlung, Entnahme und geparkter
  *   Stand im Topf-Block, „Berufliche Reisekosten (durchlaufend)“ beim Girokonto. Braucht Backend v3.30; mit älterem wie bisher.
  * Neu in v3.32: Haken „💶 Bar bezahlt“ bei allen Typen (Spalte K im Sheet), auch im Bearbeiten-Dialog. Bar bezahlte Einträge
@@ -78,7 +80,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.33';
+const APP_VERSION = '3.34';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1669,6 +1671,8 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('＋ Zusatzeinnahmen', st.giro.zusatz, { hideZero: 1 })}
           ${line('＋ Entnahmen Topf', st.giro.entnahmen, { hideZero: 1 })}
           ${line('− Extra-Einzahlungen Topf', st.giro.extra, { hideZero: 1 })}
+          ${rk ? `${line('＋ Reisekosten-Erstattung der Firma', rk.einzahlung, { hideZero: 1 })}
+          ${line('− Reisekosten Kreditkarte', rk.entnahme, { hideZero: 1 })}` : ''}
           ${st.giro.ausTopf ? `${line('− Aus dem Topf bezahlt', st.giro.ausTopf.summe, { hideZero: 1 })}
           ${line('davon Fixkosten mit Rücklage', st.giro.ausTopf.fixkosten, { sub: 1, hideZero: 1 })}
           ${line('davon ⭐ Käufe', st.giro.ausTopf.sonder, { sub: 1, hideZero: 1 })}
@@ -1676,7 +1680,6 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('davon gemeinsame Anschaffungen (voll)', st.giro.ausTopf.gemeinsam, { sub: 1, hideZero: 1 })}
           ${line('davon gemeinsame Sonderzahlungen (voll)', st.giro.ausTopf.sonderzahlungen, { sub: 1, hideZero: 1 })}
           ${line('＋ Ausgleich von Sonja', st.giro.ausgleich, { hideZero: 1 })}` : ''}
-          ${line('± Berufliche Reisekosten (durchlaufend)', st.giro.reisekosten, { signed: 1, hideZero: 1 })}
           ${line('Veränderung Girokonto', st.giro.veraenderung, { total: 1, signed: 1 })}
           ${typeof st.giro.kontoRechnerisch === 'number' ? `${line('Kontostand vor Gehaltseingang', st.giro.kontoVor)}
           ${line('Kontostand, rechnerisch', st.giro.kontoRechnerisch, { key: 1 })}

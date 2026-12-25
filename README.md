@@ -4,7 +4,10 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.33 (App) / 3.30 (Backend) – Dezember 2026
+## 🆕 Version 3.34 (App) – Dezember 2026
+- Girokonto: Erstattung der Firma und Kreditkartenabbuchung stehen in zwei eigenen Zeilen. Kein Backend-Update nötig (ab v3.30).
+
+## Version 3.33 (App) / 3.30 (Backend) – Dezember 2026
 - **Rücklage berufliche Reisekosten:** Die Finanzplan-Karte zeigt geparkte Firmenerstattungen getrennt: Einzahlung, Entnahme und Stand im Topf. Beim Girokonto stehen sie als durchlaufender Posten und verfälschen die Veränderung nicht mehr.
 - Gebucht wird weiter im Finanzplan („Einzahlungen Topf“, „Entnahmen Topf“). **Backend (`Code.gs`) neu bereitstellen**, erst dann erscheinen die Zeilen.
 
