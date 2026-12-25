@@ -4,7 +4,11 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.32 (App) / 3.29 (Backend) – Dezember 2026
+## 🆕 Version 3.33 (App) / 3.30 (Backend) – Dezember 2026
+- **Rücklage berufliche Reisekosten:** Die Finanzplan-Karte zeigt geparkte Firmenerstattungen getrennt: Einzahlung, Entnahme und Stand im Topf. Beim Girokonto stehen sie als durchlaufender Posten und verfälschen die Veränderung nicht mehr.
+- Gebucht wird weiter im Finanzplan („Einzahlungen Topf“, „Entnahmen Topf“). **Backend (`Code.gs`) neu bereitstellen**, erst dann erscheinen die Zeilen.
+
+## Version 3.32 (App) / 3.29 (Backend) – Dezember 2026
 - **Haken „💶 Bar bezahlt“** bei allen Typen, gespeichert in **Spalte K „Bar“** (Checkbox), auch im Bearbeiten-Dialog änderbar. Rein informativ: Bar bezahlte Einträge zählen nicht in Monatssummen und Finanzplan, weil schon die Bargeld-Abhebung zählt. Die Übersicht zeigt sie als Info-Zeile. Reise-Summen enthalten sie weiter (Ausgleich mit Sonja).
 - **Backend (`Code.gs`) neu bereitstellen**, erst dann erscheint der Haken.
 
