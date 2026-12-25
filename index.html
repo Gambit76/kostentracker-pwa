@@ -943,16 +943,6 @@
           <div class="trip-hint">Alle Kosten der Reise inkl. Flug, Unterkunft und vor Ort. Hat Sonja ihre Hälfte schon erstattet, buche den Betrag geteilt (je die Hälfte Sascha und Sonja).</div>
         </div>
 
-        <!-- Sonder-Haken (nur bei Typ Persönlich, ab Backend v3.5) -->
-        <div class="form-group special-group">
-          <label class="special-check" for="special-input">
-            <input type="checkbox" id="special-input">
-            <span>⭐ Persönliche Anschaffung
-              <small>ab 100 €, z. B. Hanteln, Waage, großes Geschenk – wird 🪣 aus dem Topf bezahlt, zählt nicht zu „Persönlich laufend“</small>
-            </span>
-          </label>
-        </div>
-
         <!-- Position / Wo -->
         <div class="form-group">
           <label for="position-input" class="field-label">Wo / Wofür</label>
@@ -978,6 +968,16 @@
             <button type="button" class="date-shortcut-btn" id="btn-today">Heute</button>
             <button type="button" class="date-shortcut-btn" id="btn-yesterday">Gestern</button>
           </div>
+        </div>
+
+        <!-- Sonder-Haken (nur bei Typ Persönlich, ab Backend v3.5) -->
+        <div class="form-group special-group">
+          <label class="special-check" for="special-input">
+            <input type="checkbox" id="special-input">
+            <span>⭐ Persönliche Anschaffung
+              <small>ab 100 €, z. B. Hanteln, Waage, großes Geschenk – wird 🪣 aus dem Topf bezahlt, zählt nicht zu „Persönlich laufend“</small>
+            </span>
+          </label>
         </div>
 
         <!-- Bar bezahlt (alle Typen, ab Backend v3.29) -->
@@ -1241,7 +1241,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.34"></script>
+  <script src="app.js?v=3.35"></script>
 
 </body>
 </html>

@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.35: Einheitliche Reihenfolge beim Erfassen: Wofür, Datum, dann die Haken („Persönliche Anschaffung“ steht jetzt
+ *   direkt über „Bar bezahlt“). Kein Backend-Update nötig.
  * Neu in v3.34: Girokonto zeigt berufliche Reisekosten in zwei Zeilen (Erstattung der Firma, Kreditkarte) direkt unter den
  *   Extra-Einzahlungen, wie „Dashboard Finanzplan“ Zeilen 71 und 72. Kein Backend-Update nötig (ab v3.30).
  * Neu in v3.33: Topf-Kategorie „Rücklage berufliche Reisekosten“ in der Finanzplan-Karte: Einzahlung, Entnahme und geparkter
@@ -80,7 +82,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.34';
+const APP_VERSION = '3.35';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }

@@ -4,7 +4,10 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.34 (App) – Dezember 2026
+## 🆕 Version 3.35 (App) – Dezember 2026
+- Einheitliche Reihenfolge beim Erfassen: Betrag, Wofür mit Schnellwahl, Datum, darunter die Haken „⭐ Persönliche Anschaffung“ und „💶 Bar bezahlt“. Kein Backend-Update nötig.
+
+## Version 3.34 (App) – Dezember 2026
 - Girokonto: Erstattung der Firma und Kreditkartenabbuchung stehen in zwei eigenen Zeilen. Kein Backend-Update nötig (ab v3.30).
 
 ## Version 3.33 (App) / 3.30 (Backend) – Dezember 2026
