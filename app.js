@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.33: Topf-Kategorie „Rücklage berufliche Reisekosten“ in der Finanzplan-Karte: Einzahlung, Entnahme und geparkter
+ *   Stand im Topf-Block, „Berufliche Reisekosten (durchlaufend)“ beim Girokonto. Braucht Backend v3.30; mit älterem wie bisher.
  * Neu in v3.32: Haken „💶 Bar bezahlt“ bei allen Typen (Spalte K im Sheet), auch im Bearbeiten-Dialog. Bar bezahlte Einträge
  *   zählen nicht in Monatssummen und Finanzplan (die Bargeld-Abhebung zählt schon), nur als Info-Zeile. Reise-Summen
  *   enthalten sie weiter. Erscheint erst, wenn das Backend v3.29 läuft (features enthält "bar").
@@ -76,7 +78,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.32';
+const APP_VERSION = '3.33';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1582,6 +1584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : '';
       const persCls = !t.sonstige ? '' : (m.sonstige <= t.sonstige ? 'target-ok' : (t.sonstigeMax && m.sonstige <= t.sonstigeMax ? '' : 'target-bad'));
       const st = m.stmt;
+      const rk = st && st.topf.reisekosten; // geparkte Firmenerstattung, ab Backend v3.30
       const pct = (v) => (st && st.einnahmen.summe) ? `<span class="pct">${(v / st.einnahmen.summe * 100).toFixed(1).replace('.', ',')} %</span>` : '';
       const line = (label, val, o = {}) => {
         if (o.hideZero && !val) return '';
@@ -1648,14 +1651,17 @@ document.addEventListener('DOMContentLoaded', () => {
           <h4>Topf-Bewegungen</h4>
           ${line('＋ Zufluss Sparrate', st.topf.sparrate)}
           ${line('＋ Extra-Einzahlungen' + (st.topf.herkunft ? ` <span class="muted-note">(${escapeHtml(st.topf.herkunft)})</span>` : ''), st.topf.extra, { hideZero: 1 })}
+          ${rk ? line('davon berufliche Reisekosten', rk.einzahlung, { sub: 1, hideZero: 1 }) : ''}
           ${line('− Entnahmen gesamt' + (st.topf.ungeplant ? ` <span class="target-bad" style="font-size:0.75rem;">(davon ungeplant ${fmtEur(st.topf.ungeplant)})</span>` : ''), st.topf.entnahmen)}
           ${line('davon Reise', st.topf.reise, { sub: 1, hideZero: 1 })}
           ${line('davon Anschaffung &amp; Sonstiges', st.topf.anschaffung, { sub: 1, hideZero: 1 })}
           ${line('davon Sonderzahlung', st.topf.sonderzahlung, { sub: 1, hideZero: 1 })}
+          ${rk ? line('davon berufliche Reisekosten', rk.entnahme, { sub: 1, hideZero: 1 }) : ''}
           ${wdList}
           ${line('Netto im Topf <span class="plan-status ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'stabil' : 'schrumpft') + '</span>', st.topf.netto, { total: 1, signed: 1 })}
           ${line('Topf-Stand Monatsende', st.topf.stand, { key: 1 })}
           ${st.topf.split ? `${line('davon Reisen', st.topf.split.reise, { sub: 1 })}${line('davon Anschaffungen', st.topf.split.ansch, { sub: 1 })}${line('davon Rücklage', st.topf.split.ruecklage, { sub: 1 })}` : ''}
+          ${rk ? line('davon berufliche Reisekosten (geparkt)', rk.stand, { sub: 1, hideZero: 1 }) : ''}
         </div>
         <div class="plan-section">
           <h4>Girokonto, rechnerisch</h4>
@@ -1670,6 +1676,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('davon gemeinsame Anschaffungen (voll)', st.giro.ausTopf.gemeinsam, { sub: 1, hideZero: 1 })}
           ${line('davon gemeinsame Sonderzahlungen (voll)', st.giro.ausTopf.sonderzahlungen, { sub: 1, hideZero: 1 })}
           ${line('＋ Ausgleich von Sonja', st.giro.ausgleich, { hideZero: 1 })}` : ''}
+          ${line('± Berufliche Reisekosten (durchlaufend)', st.giro.reisekosten, { signed: 1, hideZero: 1 })}
           ${line('Veränderung Girokonto', st.giro.veraenderung, { total: 1, signed: 1 })}
           ${typeof st.giro.kontoRechnerisch === 'number' ? `${line('Kontostand vor Gehaltseingang', st.giro.kontoVor)}
           ${line('Kontostand, rechnerisch', st.giro.kontoRechnerisch, { key: 1 })}

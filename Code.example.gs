@@ -1,8 +1,16 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.29 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.30 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf | K Bar
+ *
+ * Neu in v3.30 (baut auf v3.29 auf):
+ *  - Topf-Kategorie „Rücklage berufliche Reisekosten“ (Firmenerstattung, bis zur Kreditkartenabbuchung geparkt):
+ *    stmt.topf.reisekosten = { einzahlung, entnahme, stand } pro Budgetmonat. Einzahlung über Ziel-Topf (Spalte E) oder,
+ *    wenn der leer ist, Quelle (Spalte C) in „Einzahlungen Topf“; Entnahme über „Bezug“ in „Entnahmen Topf“.
+ *  - stmt.giro.reisekosten (Einzahlung minus Entnahme) neutralisiert die Buchungen in „veraenderung“, wie Zeile 78 im
+ *    „Dashboard Finanzplan“. Der Stand stimmt auch, solange die Sparrate des Monats noch fehlt.
+ *  - Entnahmen mit Bezug „Sonstiges“ zählen in stmt.topf.anschaffung („Anschaffung & Sonstiges“), wie im Dashboard.
  *
  * Neu in v3.29:
  *  - Neue Spalte K „Bar“ (Kästchen, alle Typen): bar bezahlt, nur zur Information. Solche Einträge zählen nicht in die
@@ -157,11 +165,12 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.29"
+  VERSION: "3.30"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10, BAR: 11 };
 const NUM_COLS = 11;
+const REISEKOSTEN_TOPF = "Rücklage berufliche Reisekosten"; // Bezeichnung in „Einzahlungen Topf“, „Entnahmen Topf“ und „Topf-Aufteilung“
 const FEATURES = ["special", "plan", "topf", "bar"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
 
 /* ------------------------------------------------------------------ */
@@ -909,6 +918,29 @@ function buildPlanResponse() {
     bargeld: findByLabel(ein, 0, 1, ["Ziel Bargeld"])
   };
 
+  // Spalte F „Monat (automatisch)“ in „Einzahlungen Topf“ und „Entnahmen Topf“ = Budgetmonat, sonst Kalendermonat
+  const budgetMonth = function (bm, d) {
+    return isDate(bm) ? Utilities.formatDate(bm, tz, "yyyy-MM")
+      : (/^\d{4}-\d{2}$/.test(String(bm).trim()) ? String(bm).trim() : Utilities.formatDate(d, tz, "yyyy-MM"));
+  };
+
+  // Geparkte berufliche Reisekosten je Budgetmonat
+  const rkMonths = {};
+  const reisekosten = function (key) {
+    if (!rkMonths[key]) rkMonths[key] = { einzahlung: 0, entnahme: 0 };
+    return rkMonths[key];
+  };
+  const einzSheet = findSheet(ss, "Einzahlungen Topf");
+  if (einzSheet && einzSheet.getLastRow() >= 5) {
+    einzSheet.getRange(5, 1, einzSheet.getLastRow() - 4, 6).getValues().forEach(function (r) {
+      const d = parseDateInput(r[0]);
+      const amt = planNum(r[1]);
+      if (!d || !amt) return;
+      const ziel = String(r[4] || "").trim() || String(r[2] || "").trim(); // Ziel-Topf, sonst Quelle
+      if (ziel === REISEKOSTEN_TOPF) reisekosten(budgetMonth(r[5], d)).einzahlung += amt;
+    });
+  }
+
   // Topf-Entnahmen der letzten 12 Monate
   const eSheet = (function () {
     try { return sh("Entnahmen Topf"); } catch (e) { return sh("Entnahmen"); } // Reiter heißt seit Dez. 2026 „Entnahmen Topf“
@@ -920,10 +952,10 @@ function buildPlanResponse() {
     eSheet.getRange(5, 1, eLast - 4, 6).getValues().forEach(function (r) {
       const d = parseDateInput(r[0]);
       const amt = planNum(r[1]);
-      if (!d || !amt || d < cutoff) return;
-      const bm = r[5]; // Spalte F „Monat (automatisch)“ = Budgetmonat
-      const month = isDate(bm) ? Utilities.formatDate(bm, tz, "yyyy-MM")
-        : (/^\d{4}-\d{2}$/.test(String(bm).trim()) ? String(bm).trim() : Utilities.formatDate(d, tz, "yyyy-MM"));
+      if (!d || !amt) return;
+      const month = budgetMonth(r[5], d);
+      if (String(r[4] || "").trim() === REISEKOSTEN_TOPF) reisekosten(month).entnahme += amt; // vor der 12-Monats-Grenze, der Stand braucht alle
+      if (d < cutoff) return;
       withdrawals.push({
         month: month,
         iso: Utilities.formatDate(d, tz, "yyyy-MM-dd"), date: Utilities.formatDate(d, tz, "dd.MM.yyyy"),
@@ -987,7 +1019,7 @@ function buildPlanResponse() {
       const k = w.month || w.iso.slice(0, 7);
       if (!bez[k]) bez[k] = { reise: 0, ansch: 0, sonder: 0 };
       if (w.ref === "Reise") bez[k].reise += w.amount;
-      else if (w.ref === "Anschaffung") bez[k].ansch += w.amount;
+      else if (w.ref === "Anschaffung" || w.ref === "Sonstiges") bez[k].ansch += w.amount;
       else if (w.ref === "Sonderzahlung") bez[k].sonder += w.amount;
     });
     let split = null;
@@ -1000,6 +1032,24 @@ function buildPlanResponse() {
         if (lbl.indexOf("Monatlicher Zufluss") === 0) zufluss = planNum(ta[i][2]); // Spalte „Anschaffungen & Sonstiges“
       }
     } catch (e) { /* Topf-Aufteilung optional */ }
+    // Stand der geparkten Reisekosten laut „Topf-Aufteilung“ (enthält auch Umbuchungen). Monate ohne Sparrate sind dort leer.
+    const rkSheet = {};
+    try {
+      const taSheet = sh("Topf-Aufteilung");
+      const ta = taSheet.getRange(8, 1, Math.max(taSheet.getLastRow() - 7, 2), taSheet.getLastColumn()).getValues();
+      const first = ta[0].findIndex(function (h) { return String(h || "").trim().toLowerCase() === REISEKOSTEN_TOPF.toLowerCase(); });
+      const cStand = first < 0 ? -1 : ta[1].findIndex(function (h, i) { return i >= first && String(h || "").indexOf("Stand") === 0; });
+      if (cStand >= 0) ta.slice(2).forEach(function (r) {
+        if (isDate(r[0]) && typeof r[cStand] === "number") rkSheet[Utilities.formatDate(r[0], tz, "yyyy-MM")] = r[cStand];
+      });
+    } catch (e) { /* Topf-Aufteilung optional */ }
+    // Letzter Stand aus dem Sheet plus alle späteren Buchungen bis zum Monat
+    const rkStand = function (key) {
+      const base = Object.keys(rkSheet).filter(function (k) { return k <= key; }).sort().pop() || "";
+      return round2(Object.keys(rkMonths).reduce(function (t, k) {
+        return k > base && k <= key ? t + rkMonths[k].einzahlung - rkMonths[k].entnahme : t;
+      }, base ? rkSheet[base] : 0));
+    };
     // Gemeinsame Sonderzahlungen ohne Anschaffungen (z. B. BK-Abrechnung), von mir bezahlt, Zahlungsdatum im Budgetmonat
     const sonderZahlungen = [];
     const szSheet = findSheet(ss, "Gemeinsame Sonderzahlungen");
@@ -1045,7 +1095,9 @@ function buildPlanResponse() {
       }, 0));
       const ruecklageFix = round2(b.ruecklage - b.sonderTopf);
       const ausTopf = round2(nichtMonatlich + b.sonderTopf + ruecklageFix + b.gemTopf + gemSonder);
-      const veraenderung = round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0) - ausTopf + (m.ausgleich || 0));
+      const rk = rkMonths[m.month] || { einzahlung: 0, entnahme: 0 };
+      const rkNetto = round2(rk.einzahlung - rk.entnahme); // Erstattung und Abbuchung laufen nur durch, wie Dashboard Zeile 78
+      const veraenderung = round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0) - ausTopf + (m.ausgleich || 0) + rkNetto);
       const kontoRechnerisch = m.kontoVor ? round2(m.kontoVor + veraenderung) : null;
       const be = bez[m.month] || { reise: 0, ansch: 0, sonder: 0 };
       m.stmt = {
@@ -1062,11 +1114,12 @@ function buildPlanResponse() {
         bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: ruecklageFix,
         topf: { sparrate: sparTopf, extra: m.extra || 0, herkunft: m.herkunft || "", entnahmen: m.entnahmen || 0,
           reise: round2(be.reise), anschaffung: round2(be.ansch), sonderzahlung: round2(be.sonder), ungeplant: m.ungeplant || 0,
+          reisekosten: { einzahlung: round2(rk.einzahlung), entnahme: round2(rk.entnahme), stand: rkStand(m.month) },
           netto: m.netto, stand: m.topf, split: m.month === nowKey ? split : null },
         giro: { bilanz: bilanz, zusatz: m.zusatz || 0, entnahmen: m.entnahmen || 0, extra: m.extra || 0,
           ausTopf: { summe: ausTopf, fixkosten: nichtMonatlich, sonder: round2(b.sonderTopf), ruecklage: ruecklageFix,
             gemeinsam: round2(b.gemTopf), sonderzahlungen: gemSonder },
-          ausgleich: m.ausgleich || 0, veraenderung: veraenderung,
+          ausgleich: m.ausgleich || 0, reisekosten: rkNetto, veraenderung: veraenderung,
           kontoVor: m.kontoVor, kontoRechnerisch: kontoRechnerisch, kontoNach: m.kontoNach,
           abweichung: kontoRechnerisch !== null && m.kontoNach !== null ? round2(m.kontoNach - kontoRechnerisch) : null }
       };
