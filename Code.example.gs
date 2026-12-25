@@ -9,9 +9,8 @@
  *    Monatssummen (months[].family/personal/trip/shared), weil schon die Bargeld-Abhebung als Ausgabe erfasst ist.
  *    Sie stehen getrennt in months[].cash. Reise-Summen (trips) enthalten sie weiter, damit Reisekosten und Ausgleich stimmen.
  *  - Bar schließt „Aus Topf“ aus. Den Finanzplan filtert schon das Sheet („Quelle Variable Kosten“ ohne bar bezahlte Zeilen).
- *  - v3.27/v3.28 waren Zwischenstände, inhaltlich ist v3.28 = v3.26.
  *
- * Neu in v3.26:
+ * Neu in v3.28 (zuerst als v3.26 nummeriert; plan.echterFreiraum aus v3.27 ist entfallen, die App nutzt es nicht mehr):
  *  - Girokonto wie „Dashboard Finanzplan“ Zeilen 63–79: stmt.giro enthält „Aus dem Topf bezahlt“ (Rücklage-Fixkosten,
  *    ⭐-Käufe, Rücklage-Käufe, gemeinsame Anschaffungen und Sonderzahlungen je in voller Höhe), den Ausgleich von Sonja
  *    („Monate“, Spalte „Ausgleich von Sonja aufs Giro“) und den Kontostand. „veraenderung“ rechnet damit.
