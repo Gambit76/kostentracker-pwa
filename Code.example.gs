@@ -1,8 +1,15 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.26 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.29 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
- * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf
+ * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf | K Bar
+ *
+ * Neu in v3.29:
+ *  - Neue Spalte K „Bar“ (Kästchen, alle Typen): bar bezahlt, nur zur Information. Solche Einträge zählen nicht in die
+ *    Monatssummen (months[].family/personal/trip/shared), weil schon die Bargeld-Abhebung als Ausgabe erfasst ist.
+ *    Sie stehen getrennt in months[].cash. Reise-Summen (trips) enthalten sie weiter, damit Reisekosten und Ausgleich stimmen.
+ *  - Bar schließt „Aus Topf“ aus. Den Finanzplan filtert schon das Sheet („Quelle Variable Kosten“ ohne bar bezahlte Zeilen).
+ *  - v3.27/v3.28 waren Zwischenstände, inhaltlich ist v3.28 = v3.26.
  *
  * Neu in v3.26:
  *  - Girokonto wie „Dashboard Finanzplan“ Zeilen 63–79: stmt.giro enthält „Aus dem Topf bezahlt“ (Rücklage-Fixkosten,
@@ -151,12 +158,12 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.26"
+  VERSION: "3.29"
 };
 
-const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10 };
-const NUM_COLS = 10;
-const FEATURES = ["special", "plan", "topf"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
+const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10, BAR: 11 };
+const NUM_COLS = 11;
+const FEATURES = ["special", "plan", "topf", "bar"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
 
 /* ------------------------------------------------------------------ */
 /*  Positions-Vereinheitlichung (identische Logik in app.js)           */
@@ -348,6 +355,7 @@ function validateEntry(data) {
   const date = parseDateInput(data.date) || new Date();
   const type = normalizeType(data.type);
   const trip = type === "Reise" ? normalizeTrip(data.trip) : "";
+  const bar = parseBool(data.bar);
   if (type === "Reise" && !trip) return { error: "Bitte eine Reise auswählen oder anlegen." };
   return {
     entry: {
@@ -359,13 +367,14 @@ function validateEntry(data) {
       type: type,
       trip: trip,
       special: type === "Persönlich" && parseBool(data.special),
-      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(data.topf)
+      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(data.topf) && !bar,
+      bar: bar
     }
   };
 }
 
 function entryToRow(entry) {
-  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special, !!entry.topf];
+  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special, !!entry.topf, !!entry.bar];
 }
 
 /* ------------------------------------------------------------------ */
@@ -434,6 +443,8 @@ function formatRow(sheet, row) {
   sheet.getRange(row, COL.SPECIAL).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
   // Spalte J „Aus Topf“ (v3.15): ebenfalls Kästchen je Zeile
   sheet.getRange(row, COL.TOPF).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  // Spalte K „Bar“ (v3.29): ebenfalls Kästchen je Zeile
+  sheet.getRange(row, COL.BAR).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
 }
 
 /** Letzte Zeile mit echtem Eintrag (Position oder Betrag in Spalte A/B); leere Kästchen-Zeilen zählen nicht. */
@@ -517,6 +528,10 @@ function handleUpdate(data) {
   if (incoming.topf === undefined) {
     incoming.topf = sheet.getRange(row, COL.TOPF).getValue();
   }
+  // Ältere App-Versionen kennen kein Bar-Feld: vorhandenen Haken beibehalten
+  if (incoming.bar === undefined) {
+    incoming.bar = sheet.getRange(row, COL.BAR).getValue();
+  }
   const v = validateEntry(incoming);
   if (v.error) return { success: false, error: v.error };
   v.entry.id = target.id || nextId(sheet);
@@ -570,7 +585,8 @@ function buildDataResponse() {
       trip: type === "Reise" ? normalizeTrip(r[6]) : "",
       id: parseId(r[COL.ID - 1]) || null,
       special: type === "Persönlich" && parseBool(r[COL.SPECIAL - 1]),
-      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(r[COL.TOPF - 1])
+      topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(r[COL.TOPF - 1]),
+      bar: parseBool(r[COL.BAR - 1])
     };
     entries.push(serializeEntry(entry, i + 2, tz));
 
@@ -588,11 +604,13 @@ function buildDataResponse() {
 
     if (date && !isNaN(amount)) {
       const key = Utilities.formatDate(date, tz, "yyyy-MM");
-      if (!months[key]) months[key] = { month: key, family: {}, personal: {}, trip: {}, shared: {}, count: 0 };
-      const bucket = entry.type === "Persönlich" ? months[key].personal
-        : entry.type === "Reise" ? months[key].trip
-        : entry.type === "Anschaffung" ? months[key].shared
-        : months[key].family;
+      if (!months[key]) months[key] = { month: key, family: {}, personal: {}, trip: {}, shared: {}, cash: { family: {}, personal: {}, trip: {}, shared: {} }, count: 0 };
+      // Bar bezahlt: nur informativ in „cash“, sonst doppelt zur Bargeld-Abhebung
+      const target = entry.bar ? months[key].cash : months[key];
+      const bucket = entry.type === "Persönlich" ? target.personal
+        : entry.type === "Reise" ? target.trip
+        : entry.type === "Anschaffung" ? target.shared
+        : target.family;
       bucket[entry.paidBy] = round2((bucket[entry.paidBy] || 0) + amount);
       months[key].count++;
 
@@ -665,7 +683,8 @@ function serializeEntry(entry, row, tz) {
     type: entry.type,
     trip: entry.trip || "",
     special: !!entry.special,
-    topf: !!entry.topf
+    topf: !!entry.topf,
+    bar: !!entry.bar
   };
 }
 

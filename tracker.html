@@ -760,6 +760,11 @@
     .special-check small { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
     #edit-special-group { display: none; }
 
+    /* ===== v3.32: Bar bezahlt (alle Typen) ===== */
+    .bar-group, #edit-bar-group { display: none; }
+    body.bar-enabled .bar-group { display: flex; }
+    .bar-group .special-check input, #edit-bar-group .special-check input { accent-color: var(--accent); }
+
     /* ===== v3.6: Finanzplan in der Übersicht ===== */
     .plan-section { display: flex; flex-direction: column; gap: 6px; }
     .plan-section h4 { margin: 4px 0 0; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -975,6 +980,16 @@
           </div>
         </div>
 
+        <!-- Bar bezahlt (alle Typen, ab Backend v3.29) -->
+        <div class="form-group bar-group">
+          <label class="special-check" for="bar-input">
+            <input type="checkbox" id="bar-input">
+            <span>💶 Bar bezahlt
+              <small>nur zur Info – zählt nicht in Summen und Finanzplan, weil schon die Bargeld-Abhebung zählt</small>
+            </span>
+          </label>
+        </div>
+
         <!-- Optional Comment (Collapsible) -->
         <div class="collapsible-comment">
           <button type="button" class="comment-toggle" id="toggle-comment-btn">
@@ -1140,6 +1155,14 @@
           </span>
         </label>
       </div>
+      <div class="form-group" id="edit-bar-group">
+        <label class="special-check" for="edit-bar">
+          <input type="checkbox" id="edit-bar">
+          <span>💶 Bar bezahlt
+            <small>nur zur Info – zählt nicht in Summen und Finanzplan</small>
+          </span>
+        </label>
+      </div>
       <div class="form-group">
         <label for="edit-comment" class="field-label">Kommentar</label>
         <input type="text" id="edit-comment" class="text-input">
@@ -1218,7 +1241,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.31"></script>
+  <script src="app.js?v=3.32"></script>
 
 </body>
 </html>
