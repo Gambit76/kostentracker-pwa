@@ -4,7 +4,12 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.35 (App) – Dezember 2026
+## 🆕 Version 3.36 (App) / 3.31 (Backend) – Dezember 2026
+- **Haken „💳 Kreditkarte“** bei allen Typen, gespeichert in **Spalte L „Kreditkarte“** und **Spalte M „Abgebucht am“**. Der Kauf steht sofort mit Kaufdatum im Verlauf, zählt im Finanzplan aber erst im Budgetmonat der Abbuchung. Monatssummen in der App und Reisen bleiben beim Kaufdatum.
+- **Verlauf → „Offene Kreditkartenkäufe“:** Käufe der Abrechnung auswählen, Abbuchungsdatum eintragen, speichern.
+- **Backend (`Code.gs`) neu bereitstellen**, erst dann erscheint der Haken.
+
+## Version 3.35 (App) – Dezember 2026
 - Einheitliche Reihenfolge beim Erfassen: Betrag, Wofür mit Schnellwahl, Datum, darunter die Haken „⭐ Persönliche Anschaffung“ und „💶 Bar bezahlt“. Kein Backend-Update nötig.
 
 ## Version 3.34 (App) – Dezember 2026

@@ -1,8 +1,18 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.30 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.31 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf | K Bar
+ *          | L Kreditkarte | M Abgebucht am
+ *
+ * Neu in v3.31 (baut auf v3.30 auf):
+ *  - Neue Spalten L „Kreditkarte“ (Kästchen) und M „Abgebucht am“ (Datum). Der Kauf steht sofort mit Kaufdatum in der
+ *    Liste, zählt im Finanzplan aber erst im Budgetmonat der Abbuchung („Quelle Variable Kosten“ Spalte J macht das im Sheet).
+ *    Monatssummen (months[]) und Reisen bleiben beim Kaufdatum.
+ *  - Aktion "cardPaid": setzt „Abgebucht am“ für mehrere Einträge auf einmal ({ ids: [..], date }).
+ *  - Antwort-Feld openCards: alle Kreditkartenkäufe ohne Abbuchung, auch ältere als der Verlauf.
+ *  - stmt.karteOffen: Kreditkartenkäufe von dir, die am Ende des Budgetmonats noch nicht abgebucht waren (nur Info).
+ *  - Kreditkarte und Bar schließen sich aus (Bar gewinnt).
  *
  * Neu in v3.30 (baut auf v3.29 auf):
  *  - Topf-Kategorie „Rücklage berufliche Reisekosten“ (Firmenerstattung, bis zur Kreditkartenabbuchung geparkt):
@@ -165,13 +175,13 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.30"
+  VERSION: "3.31"
 };
 
-const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10, BAR: 11 };
-const NUM_COLS = 11;
+const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10, BAR: 11, CARD: 12, CARD_DATE: 13 };
+const NUM_COLS = 13;
 const REISEKOSTEN_TOPF = "Rücklage berufliche Reisekosten"; // Bezeichnung in „Einzahlungen Topf“, „Entnahmen Topf“ und „Topf-Aufteilung“
-const FEATURES = ["special", "plan", "topf", "bar"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
+const FEATURES = ["special", "plan", "topf", "bar", "card"]; // App blendet den Sonder-Haken nur ein, wenn das Backend ihn kennt
 
 /* ------------------------------------------------------------------ */
 /*  Positions-Vereinheitlichung (identische Logik in app.js)           */
@@ -343,6 +353,7 @@ function doPost(e) {
       if (action === "add") return createJsonResponse(handleAdd(data));
       if (action === "update") return createJsonResponse(handleUpdate(data));
       if (action === "delete") return createJsonResponse(handleDelete(data));
+      if (action === "cardPaid") return createJsonResponse(handleCardPaid(data));
       return createJsonResponse({ success: false, error: "Unbekannte Aktion: " + action });
     } finally {
       lock.releaseLock();
@@ -364,6 +375,7 @@ function validateEntry(data) {
   const type = normalizeType(data.type);
   const trip = type === "Reise" ? normalizeTrip(data.trip) : "";
   const bar = parseBool(data.bar);
+  const card = parseBool(data.card) && !bar;
   if (type === "Reise" && !trip) return { error: "Bitte eine Reise auswählen oder anlegen." };
   return {
     entry: {
@@ -376,13 +388,15 @@ function validateEntry(data) {
       trip: trip,
       special: type === "Persönlich" && parseBool(data.special),
       topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(data.topf) && !bar,
-      bar: bar
+      bar: bar,
+      card: card,
+      cardDate: card ? parseDateInput(data.cardDate) : null
     }
   };
 }
 
 function entryToRow(entry) {
-  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special, !!entry.topf, !!entry.bar];
+  return [entry.position, entry.amount, entry.date, entry.paidBy, entry.comment, entry.type, entry.trip || "", entry.id || "", !!entry.special, !!entry.topf, !!entry.bar, !!entry.card, entry.cardDate || ""];
 }
 
 /* ------------------------------------------------------------------ */
@@ -453,6 +467,9 @@ function formatRow(sheet, row) {
   sheet.getRange(row, COL.TOPF).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
   // Spalte K „Bar“ (v3.29): ebenfalls Kästchen je Zeile
   sheet.getRange(row, COL.BAR).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  // Spalten L „Kreditkarte“ und M „Abgebucht am“ (v3.31)
+  sheet.getRange(row, COL.CARD).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  sheet.getRange(row, COL.CARD_DATE).setNumberFormat("dd.MM.yyyy");
 }
 
 /** Letzte Zeile mit echtem Eintrag (Position oder Betrag in Spalte A/B); leere Kästchen-Zeilen zählen nicht. */
@@ -540,6 +557,13 @@ function handleUpdate(data) {
   if (incoming.bar === undefined) {
     incoming.bar = sheet.getRange(row, COL.BAR).getValue();
   }
+  // Ältere App-Versionen kennen keine Kreditkarten-Felder: vorhandene Werte beibehalten
+  if (incoming.card === undefined) {
+    incoming.card = sheet.getRange(row, COL.CARD).getValue();
+  }
+  if (incoming.cardDate === undefined) {
+    incoming.cardDate = sheet.getRange(row, COL.CARD_DATE).getValue();
+  }
   const v = validateEntry(incoming);
   if (v.error) return { success: false, error: v.error };
   v.entry.id = target.id || nextId(sheet);
@@ -555,6 +579,32 @@ function handleDelete(data) {
   if (target.error) return { success: false, error: target.error, code: "CONFLICT" };
   sheet.deleteRow(target.row);
   return { success: true, row: target.row, id: target.id, message: "Eintrag gelöscht." };
+}
+
+/** Kreditkartenabrechnung: trägt das Abbuchungsdatum bei allen übergebenen offenen Käufen ein. */
+function handleCardPaid(data) {
+  const date = parseDateInput(data.date);
+  if (!date) return { success: false, error: "Abbuchungsdatum fehlt." };
+  const wanted = (Array.isArray(data.ids) ? data.ids : []).map(parseId).filter(Boolean);
+  if (!wanted.length) return { success: false, error: "Keine Einträge ausgewählt." };
+
+  const sheet = getSheet();
+  const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  const day = function (d) { return Utilities.formatDate(d, tz, "yyyy-MM-dd"); };
+  const ids = readIds(sheet);
+  const updated = [], skipped = [];
+  wanted.forEach(function (id) {
+    const idx = ids.indexOf(id);
+    if (idx === -1) { skipped.push(id); return; }
+    const r = sheet.getRange(idx + 2, 1, 1, NUM_COLS).getValues()[0];
+    const bought = parseDateInput(r[COL.DATE - 1]);
+    // Nur offene Kreditkartenkäufe, und nie vor dem Kaufdatum
+    if (!parseBool(r[COL.CARD - 1]) || parseDateInput(r[COL.CARD_DATE - 1]) || (bought && day(date) < day(bought))) { skipped.push(id); return; }
+    sheet.getRange(idx + 2, COL.CARD_DATE).setValue(date).setNumberFormat("dd.MM.yyyy");
+    updated.push(id);
+  });
+  if (!updated.length) return { success: false, error: "Kein Eintrag geändert – bitte Verlauf neu laden.", code: "CONFLICT" };
+  return { success: true, updated: updated, skipped: skipped, date: Utilities.formatDate(date, tz, "dd.MM.yyyy"), iso: day(date) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -594,7 +644,9 @@ function buildDataResponse() {
       id: parseId(r[COL.ID - 1]) || null,
       special: type === "Persönlich" && parseBool(r[COL.SPECIAL - 1]),
       topf: (type === "Persönlich" || type === "Anschaffung") && parseBool(r[COL.TOPF - 1]),
-      bar: parseBool(r[COL.BAR - 1])
+      bar: parseBool(r[COL.BAR - 1]),
+      card: parseBool(r[COL.CARD - 1]) && !parseBool(r[COL.BAR - 1]),
+      cardDate: parseDateInput(r[COL.CARD_DATE - 1])
     };
     entries.push(serializeEntry(entry, i + 2, tz));
 
@@ -665,6 +717,7 @@ function buildDataResponse() {
     totalRows: entries.length,
     recentFrom: recentCutoffIso,
     entries: recent,
+    openCards: entries.filter(function (e) { return e.card && !e.cardIso; }),
     months: monthList,
     trips: tripList,
     suggestions: {
@@ -692,7 +745,10 @@ function serializeEntry(entry, row, tz) {
     trip: entry.trip || "",
     special: !!entry.special,
     topf: !!entry.topf,
-    bar: !!entry.bar
+    bar: !!entry.bar,
+    card: !!entry.card,
+    cardDate: entry.card && entry.cardDate ? Utilities.formatDate(entry.cardDate, tz, "dd.MM.yyyy") : "",
+    cardIso: entry.card && entry.cardDate ? Utilities.formatDate(entry.cardDate, tz, "yyyy-MM-dd") : ""
   };
 }
 
@@ -982,7 +1038,15 @@ function buildPlanResponse() {
     const notMonthly = function (z) { return z !== "Monatlich"; };
     const qSheet = sh("Quelle Variable Kosten");
     const qLast = qSheet.getLastRow();
-    const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, Math.max(13, Math.min(14, qSheet.getLastColumn()))).getValues() : [];
+    const q = qLast >= 3 ? qSheet.getRange(3, 1, qLast - 2, Math.max(13, Math.min(16, qSheet.getLastColumn()))).getValues() : [];
+    // Kreditkartenkäufe (Spalten O „Kreditkarte“, P „Abgebucht am“): am Ende des Budgetmonats noch nicht abgebucht
+    const cards = q.filter(function (r) { return parseBool(r[14]) && String(r[3] || "") === person && isDate(r[2]) && planNum(r[1]); })
+      .map(function (r) { return { iso: isoOf(r[2]), paid: isoOf(r[15]), amount: planNum(r[1]) }; });
+    const karteOffen = function (m) {
+      return round2(cards.reduce(function (t, c) {
+        return m.end && c.iso <= m.end && (!c.paid || c.paid > m.end) ? t + c.amount : t;
+      }, 0));
+    };
     const buckets = {};
     const bk = function (key) {
       if (!buckets[key]) buckets[key] = { famVar: 0, famCat: {}, kaffee: 0, persAll: 0, persCat: {}, gem: 0, reise: 0, sonder: 0, ruecklage: 0, sonderTopf: 0, gemTopf: 0 };
@@ -1112,6 +1176,7 @@ function buildPlanResponse() {
           sonstiges: round2(persAlltag - (pc["Bargeld"] || 0) - (pc["Kleidung"] || 0) - (pc["Gastro & Ausgehen"] || 0) - (pc["Drogerie & Gesundheit"] || 0) - (pc["Spende"] || 0)) },
         alltag: alltag, bilanzVor: bilanzVor, gemeinsam: gem, gemeinsamTopf: gemTopf, sonder: round2(b.sonder), reisen: round2(b.reise),
         bilanz: bilanz, ruecklage: round2(b.ruecklage), sonderTopf: round2(b.sonderTopf), ruecklageFix: ruecklageFix,
+        karteOffen: karteOffen(m),
         topf: { sparrate: sparTopf, extra: m.extra || 0, herkunft: m.herkunft || "", entnahmen: m.entnahmen || 0,
           reise: round2(be.reise), anschaffung: round2(be.ansch), sonderzahlung: round2(be.sonder), ungeplant: m.ungeplant || 0,
           reisekosten: { einzahlung: round2(rk.einzahlung), entnahme: round2(rk.entnahme), stand: rkStand(m.month) },

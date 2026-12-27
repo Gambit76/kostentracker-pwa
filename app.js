@@ -1,6 +1,9 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.36: Haken „💳 Kreditkarte“ bei allen Typen (Spalten L/M im Sheet). Der Kauf steht sofort mit Kaufdatum im Verlauf,
+ *   zählt im Finanzplan aber erst im Budgetmonat der Abbuchung. Liste „Offene Kreditkartenkäufe“ im Verlauf: Käufe auswählen,
+ *   Abbuchungsdatum eintragen, fertig. Monatssummen und Reisen bleiben beim Kaufdatum. Erscheint erst mit Backend v3.31.
  * Neu in v3.35: Einheitliche Reihenfolge beim Erfassen: Wofür, Datum, dann die Haken („Persönliche Anschaffung“ steht jetzt
  *   direkt über „Bar bezahlt“). Kein Backend-Update nötig.
  * Neu in v3.34: Girokonto zeigt berufliche Reisekosten in zwei Zeilen (Erstattung der Firma, Kreditkarte) direkt unter den
@@ -82,7 +85,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.35';
+const APP_VERSION = '3.36';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -162,6 +165,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const editBarGroup = $('edit-bar-group');
   const editBar = $('edit-bar');
   const barInput = $('bar-input');
+  const kkInput = $('kk-input');
+  const editKkGroup = $('edit-kk-group');
+  const editKk = $('edit-kk');
+  const editKkDateRow = $('edit-kk-date-row');
+  const editKkDate = $('edit-kk-date');
+  const kkCard = $('kk-card');
+  const kkTotal = $('kk-total');
+  const kkList = $('kk-list');
+  const kkAllBtn = $('kk-all-btn');
+  const kkDate = $('kk-date');
+  const kkSaveBtn = $('kk-save-btn');
   const editTrip = $('edit-trip');
   const editTripSelect = $('edit-trip-select');
   const editTypeTripOption = $('edit-type-trip');
@@ -523,6 +537,16 @@ document.addEventListener('DOMContentLoaded', () => {
   function barEnabled() {
     return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('bar'));
   }
+  // Läuft im Backend schon v3.31 (kennt Spalten L „Kreditkarte“ und M „Abgebucht am“)?
+  function cardEnabled() {
+    return !!(sheetData && Array.isArray(sheetData.features) && sheetData.features.includes('card'));
+  }
+  // Bar und Kreditkarte schließen sich aus
+  function linkExclusive(a, b, after) {
+    a.addEventListener('change', () => { if (a.checked) b.checked = false; if (after) after(); });
+    b.addEventListener('change', () => { if (b.checked) a.checked = false; if (after) after(); });
+  }
+  linkExclusive(barInput, kkInput);
   // Die Abhebung selbst ist der Mittelabfluss vom Konto und darf nie als „bar bezahlt“ aus den Summen fallen
   function isWithdrawal(position) { return /bargeld|geldautomat|abhebung/i.test(position || ''); }
 
@@ -610,6 +634,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('special-enabled', specialEnabled());
     document.body.classList.toggle('topf-enabled', topfEnabled());
     document.body.classList.toggle('bar-enabled', barEnabled());
+    document.body.classList.toggle('kk-enabled', cardEnabled());
     // Reihenfolge im Bearbeiten-Dialog: Familie, Persönlich, Reise, Anschaffung
     editTypeTripOption.remove();
     editTypeSharedOption.remove();
@@ -935,6 +960,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTopf = topfEnabled() && !isBar && (isSpecial || currentType === TYPE_SHARED);
     if (isTopf) payload.topf = true;
     if (isBar) payload.bar = true;
+    const isCard = cardEnabled() && !isBar && kkInput.checked;
+    if (isCard) payload.card = true;
 
     if (!navigator.onLine) {
       queueEntry(payload);
@@ -956,7 +983,7 @@ document.addEventListener('DOMContentLoaded', () => {
           : currentType === TYPE_TRIP ? `Reise ${trip}`
           : currentType === TYPE_SHARED && isTopf ? 'Gemeinsam einmalig (aus Topf) gespeichert'
           : currentType === TYPE_SHARED ? 'Gemeinsam einmalig gespeichert' : 'Im Sheet gespeichert';
-        showToast(`${label}${isBar ? ' (bar)' : ''}: ${position} ${fmtEur(numericAmount)}`, '✅', 'success');
+        showToast(`${label}${isBar ? ' (bar)' : isCard ? ' (Kreditkarte, offen)' : ''}: ${position} ${fmtEur(numericAmount)}`, '✅', 'success');
         // Anzeige-Fehler dürfen einen gespeicherten Eintrag nie in die Offline-Warteschlange schieben
         try {
           if (trip) rememberTrip(trip);
@@ -1048,6 +1075,7 @@ document.addEventListener('DOMContentLoaded', () => {
     commentInput.value = '';
     specialInput.checked = false;
     barInput.checked = false;
+    kkInput.checked = false;
     commentBox.classList.remove('open');
     commentIcon.textContent = '＋';
     syncChipSelection();
@@ -1106,6 +1134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isTrip) meta.push('✈️ ' + (entry.trip || 'Reise'));
     if (isShared) meta.push('🛋️ Gemeinsam einmalig (je 50 %)' + (entry.topf ? ' · 🪣 aus Topf' : ''));
     if (entry.bar) meta.push('💶 bar');
+    if (entry.card) meta.push(entry.cardDate ? `💳 abgebucht ${entry.cardDate}` : '💳 offen');
     if (entry.comment) meta.push(entry.comment);
     if (pending) meta.push('⏳ wartet auf Sync');
     const cls = personal ? 'personal' : isTrip ? 'trip' : isShared ? 'shared' : 'family';
@@ -1134,10 +1163,87 @@ document.addEventListener('DOMContentLoaded', () => {
     return isos[0] || '';
   }
 
+  // ---------- Offene Kreditkartenkäufe ----------
+  // openCards kommt vom Backend (auch ältere Käufe); lokal geänderte Einträge aus dem Verlauf haben Vorrang
+  function openCardEntries() {
+    if (!sheetData || !cardEnabled()) return [];
+    const byKey = new Map();
+    [...(sheetData.openCards || []), ...(sheetData.entries || [])].forEach(e => byKey.set(entryKey(e), e));
+    return [...byKey.values()].filter(e => e.card && !e.cardIso).sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0));
+  }
+
+  const kkSelected = new Set();
+  function renderOpenCards() {
+    const open = openCardEntries();
+    const keys = new Set(open.map(entryKey));
+    [...kkSelected].forEach(k => { if (!keys.has(k)) kkSelected.delete(k); });
+    kkCard.style.display = open.length ? 'flex' : 'none';
+    if (!open.length) { kkList.innerHTML = ''; return; }
+    const sum = (list) => list.reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    kkTotal.textContent = fmtEur(sum(open));
+    kkList.innerHTML = open.map(e => {
+      const k = entryKey(e);
+      return `<label class="kk-row"><input type="checkbox" data-key="${k}" ${kkSelected.has(k) ? 'checked' : ''}>
+        <span class="kk-info">${escapeHtml(e.position)}<small>${escapeHtml([e.date, e.paidBy, e.special ? '⭐ Anschaffung' : ''].filter(Boolean).join(' · '))}</small></span>
+        <span class="entry-amount">${fmtEur(e.amount)}</span></label>`;
+    }).join('');
+    const picked = open.filter(e => kkSelected.has(entryKey(e)));
+    kkAllBtn.textContent = picked.length === open.length ? 'Keine' : 'Alle';
+    kkSaveBtn.disabled = !picked.length;
+    kkSaveBtn.textContent = picked.length ? `${picked.length} abgebucht · ${fmtEur(sum(picked))}` : 'Käufe auswählen';
+    if (!kkDate.value) kkDate.value = formatDateForInput(new Date());
+  }
+
+  kkList.addEventListener('change', (e) => {
+    const key = e.target.dataset.key;
+    if (!key) return;
+    if (e.target.checked) kkSelected.add(key); else kkSelected.delete(key);
+    renderOpenCards();
+  });
+  kkAllBtn.addEventListener('click', () => {
+    const keys = openCardEntries().map(entryKey);
+    const all = keys.every(k => kkSelected.has(k));
+    keys.forEach(k => { if (all) kkSelected.delete(k); else kkSelected.add(k); });
+    renderOpenCards();
+  });
+  kkSaveBtn.addEventListener('click', async () => {
+    const picked = openCardEntries().filter(e => kkSelected.has(entryKey(e)));
+    if (!picked.length) return;
+    if (!kkDate.value) { showToast('Bitte das Abbuchungsdatum angeben.', '💳', 'error'); return; }
+    const early = picked.find(e => e.iso && kkDate.value < e.iso);
+    if (early) { showToast(`Abbuchung liegt vor dem Kauf: ${early.position} (${early.date}).`, '💳', 'error', 4500); return; }
+    if (picked.some(e => !e.id)) { showToast('Bitte zuerst den Verlauf aktualisieren.', '💳', 'warning'); return; }
+    if (!navigator.onLine) { showToast('Abbuchung eintragen geht nur online.', '📡', 'warning'); return; }
+    kkSaveBtn.disabled = true;
+    try {
+      const result = await apiPost({ action: 'cardPaid', ids: picked.map(e => e.id), date: isoToGerman(kkDate.value) });
+      if (result && result.success) {
+        const done = new Set(result.updated || []);
+        const mark = (e) => (done.has(e.id) ? { ...e, cardDate: result.date, cardIso: result.iso } : e);
+        sheetData.entries = (sheetData.entries || []).map(mark);
+        sheetData.openCards = (sheetData.openCards || []).map(mark);
+        kkSelected.clear();
+        persistData();
+        renderAll();
+        const missed = (result.skipped || []).length;
+        showToast(`${done.size} ${done.size === 1 ? 'Kauf' : 'Käufe'} als abgebucht eingetragen${missed ? `, ${missed} übersprungen` : ''}.`, '💳', missed ? 'warning' : 'success', missed ? 4500 : undefined);
+        loadData(true);
+      } else if (!handleAuthError(result)) {
+        showToast(result && result.error ? result.error : 'Fehler beim Speichern', '❌', 'error', 5000);
+        if (result && result.code === 'CONFLICT') loadData(true);
+      }
+    } catch (err) {
+      showToast('Verbindung fehlgeschlagen: ' + err.message, '❌', 'error', 4500);
+    } finally {
+      renderOpenCards();
+    }
+  });
+
   function renderHistory() {
+    renderOpenCards();
     const pending = offlineQueue.map(q => ({
       position: q.position, amount: q.amount, paidBy: q.paidBy, type: q.type || TYPE_FAMILY,
-      trip: q.trip || '', comment: q.comment, special: !!q.special, topf: !!q.topf, bar: !!q.bar, iso: germanToIso(q.date), pending: true
+      trip: q.trip || '', comment: q.comment, special: !!q.special, topf: !!q.topf, bar: !!q.bar, card: !!q.card, iso: germanToIso(q.date), pending: true
     })).filter(matchesFilter);
 
     if (!sheetData) {
@@ -1220,6 +1326,10 @@ document.addEventListener('DOMContentLoaded', () => {
     editSpecial.checked = !!entry.special;
     editBar.checked = !!entry.bar;
     editBarGroup.style.display = barEnabled() ? 'flex' : 'none';
+    editKk.checked = !!entry.card;
+    editKkDate.value = entry.cardIso || '';
+    editKkGroup.style.display = cardEnabled() ? 'flex' : 'none';
+    updateEditKk();
     updateEditTripGroup();
     editComment.value = entry.comment || '';
     editRowNote.textContent = entry.id ? `ID ${entry.id} · Zeile ${entry.row} im Sheet` : `Zeile ${entry.row} im Sheet`;
@@ -1234,6 +1344,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isTrip && editTripSelect.options.length <= 1) renderEditTripSelect(store.get('kostentracker_trip', '') || '');
   }
   editType.addEventListener('change', updateEditTripGroup);
+  function updateEditKk() { editKkDateRow.style.display = editKk.checked ? 'flex' : 'none'; }
+  linkExclusive(editBar, editKk, updateEditKk);
 
   // Reise im Bearbeiten-Dialog: Auswahl der bekannten Reisen + „Neue Reise…“
   function renderEditTripSelect(selected) {
@@ -1290,6 +1402,11 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Bargeld-Abhebung bitte ohne „Bar bezahlt“ speichern.', '💶', 'error', 4500);
       return;
     }
+    const newCard = cardEnabled() && !newBar && editKk.checked;
+    if (newCard && editKkDate.value && editDate.value && editKkDate.value < editDate.value) {
+      showToast('Die Abbuchung liegt vor dem Kaufdatum.', '💳', 'error', 4500);
+      return;
+    }
     if (!navigator.onLine) {
       showToast('Bearbeiten geht nur online.', '📡', 'warning');
       return;
@@ -1313,6 +1430,10 @@ document.addEventListener('DOMContentLoaded', () => {
         entryBody.topf = unchanged ? !!editingEntry.topf : !newBar && (newSpecial || editType.value === TYPE_SHARED);
       }
       if (barEnabled()) entryBody.bar = newBar;
+      if (cardEnabled()) {
+        entryBody.card = newCard;
+        entryBody.cardDate = newCard && editKkDate.value ? isoToGerman(editKkDate.value) : '';
+      }
       const result = await apiPost({
         action: 'update',
         id: editingEntry.id || undefined,
@@ -1325,6 +1446,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const updated = result.data;
         const editedKey = entryKey(editingEntry);
         sheetData.entries = sheetData.entries.map(x => (entryKey(x) === editedKey ? updated : x));
+        sheetData.openCards = (sheetData.openCards || []).filter(x => entryKey(x) !== editedKey);
         adjustMonth(updated, +1);
         persistData();
         editDialog.close();
@@ -1371,6 +1493,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sheetData.entries = sheetData.entries
           .filter(x => entryKey(x) !== removedKey)
           .map(x => (x.row > removedRow ? { ...x, row: x.row - 1 } : x));
+        sheetData.openCards = (sheetData.openCards || []).filter(x => entryKey(x) !== removedKey);
         persistData();
         editDialog.close();
         renderAll();
@@ -1650,6 +1773,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${st.sonderTopf !== undefined
             ? `${st.sonderTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.sonderTopf)} ⭐ Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.gemeinsamTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.gemeinsamTopf)} ½ gemeinsame Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.ruecklageFix ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklageFix)} Rücklage-Fixkosten (z. B. Räderwechsel) – nicht in der Bilanz</div>` : ''}`
             : (st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : '')}
+          ${st.karteOffen ? `<div class="muted-note" style="text-align:left;">💳 ${fmtEur(st.karteOffen)} Kreditkarte, noch nicht abgebucht – zählt erst im Monat der Abbuchung</div>` : ''}
         </div>
         <div class="plan-section">
           <h4>Topf-Bewegungen</h4>
@@ -1849,7 +1973,7 @@ document.addEventListener('DOMContentLoaded', () => {
       last12 += Object.values(mm.shared || {}).reduce((a, b) => a + b, 0);
     }
     const items = list.length
-      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}${e.topf ? ' · 🪣 aus Topf' : ''}${e.bar ? ' · 💶 bar' : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
+      ? `<div class="close-list">${list.map(e => `<div><span>${escapeHtml(e.date)} · ${escapeHtml(e.position)} · ${escapeHtml(e.paidBy)}${e.topf ? ' · 🪣 aus Topf' : ''}${e.bar ? ' · 💶 bar' : ''}${e.card && !e.cardIso ? ' · 💳 offen' : ''}</span><span>${fmtEur(e.amount)}</span></div>`).join('')}</div>`
       : (total > 0 ? '' : '<div class="muted-note" style="text-align:left;">Keine gemeinsamen Sonderzahlungen in diesem Monat.</div>');
     summaryShared.innerHTML = `
       ${items}

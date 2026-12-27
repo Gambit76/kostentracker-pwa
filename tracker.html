@@ -765,6 +765,17 @@
     body.bar-enabled .bar-group { display: flex; }
     .bar-group .special-check input, #edit-bar-group .special-check input { accent-color: var(--accent); }
 
+    /* ===== v3.36: Kreditkarte (alle Typen) ===== */
+    .kk-group, #edit-kk-group { display: none; }
+    body.kk-enabled .kk-group { display: flex; }
+    .kk-group .special-check input, #edit-kk-group .special-check input { accent-color: var(--accent); }
+    .kk-list { display: flex; flex-direction: column; }
+    .kk-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+    .kk-row:first-child { border-top: 0; }
+    .kk-row input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+    .kk-info { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+    .kk-info small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
+
     /* ===== v3.6: Finanzplan in der Übersicht ===== */
     .plan-section { display: flex; flex-direction: column; gap: 6px; }
     .plan-section h4 { margin: 4px 0 0; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -990,6 +1001,16 @@
           </label>
         </div>
 
+        <!-- Kreditkarte (alle Typen, ab Backend v3.31) -->
+        <div class="form-group kk-group">
+          <label class="special-check" for="kk-input">
+            <input type="checkbox" id="kk-input">
+            <span>💳 Kreditkarte
+              <small>zählt im Finanzplan erst, wenn die Kreditkarte abgebucht ist</small>
+            </span>
+          </label>
+        </div>
+
         <!-- Optional Comment (Collapsible) -->
         <div class="collapsible-comment">
           <button type="button" class="comment-toggle" id="toggle-comment-btn">
@@ -1015,6 +1036,19 @@
 
     <!-- ================= VIEW: VERLAUF ================= -->
     <main class="view" id="view-history">
+      <section class="card" id="kk-card" style="display:none;">
+        <div class="card-title">
+          <span>💳 Offene Kreditkartenkäufe</span>
+          <button type="button" class="icon-btn" id="kk-all-btn">Alle</button>
+        </div>
+        <div id="kk-list" class="kk-list"></div>
+        <div class="sum-row total"><span>Noch nicht abgebucht</span><span class="val" id="kk-total"></span></div>
+        <div class="form-group">
+          <label for="kk-date" class="field-label">Abgebucht am</label>
+          <input type="date" id="kk-date" class="date-input">
+        </div>
+        <button type="button" class="submit-btn" id="kk-save-btn" style="margin-top:0;" disabled>Käufe auswählen</button>
+      </section>
       <section class="card">
         <div class="card-title">
           <span>Verlauf aus dem Sheet</span>
@@ -1163,6 +1197,18 @@
           </span>
         </label>
       </div>
+      <div class="form-group" id="edit-kk-group">
+        <label class="special-check" for="edit-kk">
+          <input type="checkbox" id="edit-kk">
+          <span>💳 Kreditkarte
+            <small>zählt im Finanzplan erst, wenn die Kreditkarte abgebucht ist</small>
+          </span>
+        </label>
+        <div class="form-group" id="edit-kk-date-row" style="display:none;">
+          <label for="edit-kk-date" class="field-label">Abgebucht am (leer = noch offen)</label>
+          <input type="date" id="edit-kk-date" class="date-input">
+        </div>
+      </div>
       <div class="form-group">
         <label for="edit-comment" class="field-label">Kommentar</label>
         <input type="text" id="edit-comment" class="text-input">
@@ -1241,7 +1287,7 @@
 
   <!-- Scripts -->
   <script src="config.js"></script>
-  <script src="app.js?v=3.35"></script>
+  <script src="app.js?v=3.36"></script>
 
 </body>
 </html>
