@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kostentracker-v3.36';
+const CACHE_NAME = 'kostentracker-v3.37';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

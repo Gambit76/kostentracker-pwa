@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.37: Reisen kommen aus dem Topf und zählen in der Finanzplan-Karte nicht mehr in die Monatsbilanz. Sie stehen als
+ *   Info darunter und beim Girokonto unter „Aus dem Topf bezahlt“; „Veränderung Girokonto“ bleibt gleich. Kein Backend-Update nötig.
  * Neu in v3.36: Haken „💳 Kreditkarte“ bei allen Typen (Spalten L/M im Sheet). Der Kauf steht sofort mit Kaufdatum im Verlauf,
  *   zählt im Finanzplan aber erst im Budgetmonat der Abbuchung. Liste „Offene Kreditkartenkäufe“ im Verlauf: Käufe auswählen,
  *   Abbuchungsdatum eintragen, fertig. Monatssummen und Reisen bleiben beim Kaufdatum. Erscheint erst mit Backend v3.31.
@@ -85,7 +87,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.36';
+const APP_VERSION = '3.37';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1688,6 +1690,16 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPlan();
   }
 
+  /** Reisen kommen aus dem Topf: raus aus der Monatsbilanz, dafür unter „Aus dem Topf bezahlt“ (Backend vor v3.32 zieht sie noch ab). */
+  function tripsOutOfBalance(st) {
+    const aus = st && st.giro && st.giro.ausTopf;
+    if (!aus || aus.reisen !== undefined) return st;
+    const trips = st.reisen || 0;
+    const add = (v) => Math.round((v + trips) * 100) / 100;
+    return { ...st, bilanz: add(st.bilanz),
+      giro: { ...st.giro, bilanz: add(st.giro.bilanz), ausTopf: { ...aus, summe: add(aus.summe), reisen: trips } } };
+  }
+
   function renderPlan() {
     if (summaryMonth) monthNext.disabled = summaryMonth >= latestMonthKey(); // Budgetmonat kann nach dem Laden des Finanzplans weiter sein
     const show = planEnabled() && planData && planData.success;
@@ -1710,7 +1722,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<div class="close-list">${wd.map(w => `<div><span>${escapeHtml(w.date)} · ${escapeHtml(w.purpose || 'Entnahme')}${w.planned ? '' : ' · ungeplant'}</span><span>${fmtEur(w.amount)}</span></div>`).join('')}</div>`
         : '';
       const persCls = !t.sonstige ? '' : (m.sonstige <= t.sonstige ? 'target-ok' : (t.sonstigeMax && m.sonstige <= t.sonstigeMax ? '' : 'target-bad'));
-      const st = m.stmt;
+      const st = tripsOutOfBalance(m.stmt);
       const rk = st && st.topf.reisekosten; // geparkte Firmenerstattung, ab Backend v3.30
       const pct = (v) => (st && st.einnahmen.summe) ? `<span class="pct">${(v / st.einnahmen.summe * 100).toFixed(1).replace('.', ',')} %</span>` : '';
       const line = (label, val, o = {}) => {
@@ -1768,11 +1780,11 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('Bilanz vor Anschaffungen', st.bilanzVor, { signed: 1 })}
           ${line('− ½ gemeinsame Anschaffungen' + (st.gemeinsamTopf !== undefined ? ' (aus dem Alltag bezahlt)' : ''), st.gemeinsam, { hideZero: 1 })}
           ${line('− ⭐ Persönliche Anschaffungen (aus dem Alltag bezahlt)', st.sonder, { hideZero: 1 })}
-          ${line('− Reisen', st.reisen, { hideZero: 1 })}
           ${line('Monatsbilanz', st.bilanz, { total: 1, signed: 1 })}
           ${st.sonderTopf !== undefined
             ? `${st.sonderTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.sonderTopf)} ⭐ Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.gemeinsamTopf ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.gemeinsamTopf)} ½ gemeinsame Anschaffungen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}${st.ruecklageFix ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklageFix)} Rücklage-Fixkosten (z. B. Räderwechsel) – nicht in der Bilanz</div>` : ''}`
             : (st.ruecklage ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.ruecklage)} Rücklage/aus Topf bezahlt – zählt nicht in die Bilanz</div>` : '')}
+          ${st.reisen ? `<div class="muted-note" style="text-align:left;">🪣 ${fmtEur(st.reisen)} Reisen aus dem Topf bezahlt – nicht in der Bilanz</div>` : ''}
           ${st.karteOffen ? `<div class="muted-note" style="text-align:left;">💳 ${fmtEur(st.karteOffen)} Kreditkarte, noch nicht abgebucht – zählt erst im Monat der Abbuchung</div>` : ''}
         </div>
         <div class="plan-section">
@@ -1805,6 +1817,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('davon Rücklage-Käufe', st.giro.ausTopf.ruecklage, { sub: 1, hideZero: 1 })}
           ${line('davon gemeinsame Anschaffungen (voll)', st.giro.ausTopf.gemeinsam, { sub: 1, hideZero: 1 })}
           ${line('davon gemeinsame Sonderzahlungen (voll)', st.giro.ausTopf.sonderzahlungen, { sub: 1, hideZero: 1 })}
+          ${line('davon Reisen', st.giro.ausTopf.reisen, { sub: 1, hideZero: 1 })}
           ${line('＋ Ausgleich von Sonja', st.giro.ausgleich, { hideZero: 1 })}` : ''}
           ${line('Veränderung Girokonto', st.giro.veraenderung, { total: 1, signed: 1 })}
           ${typeof st.giro.kontoRechnerisch === 'number' ? `${line('Kontostand vor Gehaltseingang', st.giro.kontoVor)}
