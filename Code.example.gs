@@ -1,9 +1,13 @@
 /**
  * =========================================================================
- * Kostentracker Google Apps Script Backend  (v3.31 – Dez. 2026)
+ * Kostentracker Google Apps Script Backend  (v3.32 – Dez. 2026)
  * Tabellenblatt: "Familie Variable Kosten"
  * Spalten: A Position | B Betrag | C Datum | D Bezahlt von | E Kommentar | F Typ | G Reise | H ID | I Sonder | J Aus Topf | K Bar
  *          | L Kreditkarte | M Abgebucht am
+ *
+ * Neu in v3.32 (baut auf v3.31 auf):
+ *  - Reisen kommen aus dem Topf und belasten die Monatsbilanz nicht mehr. Sie stehen dafür in stmt.giro.ausTopf.reisen
+ *    (Gegenstück zur Entnahme mit Bezug „Reise“), „veraenderung“ bleibt dadurch gleich.
  *
  * Neu in v3.31 (baut auf v3.30 auf):
  *  - Neue Spalten L „Kreditkarte“ (Kästchen) und M „Abgebucht am“ (Datum). Der Kauf steht sofort mit Kaufdatum in der
@@ -175,7 +179,7 @@ const CONFIG = {
   SUGGESTION_MONTHS: 24,    // Zeitraum für Positions-Vorschläge
   SUGGESTION_LIMIT: 60,
   TRIP_LIMIT: 12,           // so viele Reisen gehen an die App
-  VERSION: "3.31"
+  VERSION: "3.32"
 };
 
 const COL = { POSITION: 1, AMOUNT: 2, DATE: 3, PAID_BY: 4, COMMENT: 5, TYPE: 6, TRIP: 7, ID: 8, SPECIAL: 9, TOPF: 10, BAR: 11, CARD: 12, CARD_DATE: 13 };
@@ -1153,12 +1157,12 @@ function buildPlanResponse() {
       const bilanzVor = round2(frei - alltag);
       const gem = round2(b.gem / 2);
       const gemTopf = round2(b.gemTopf / 2);
-      const bilanz = round2(bilanzVor - gem - b.sonder - b.reise);
+      const bilanz = round2(bilanzVor - gem - b.sonder); // Reisen kommen aus dem Topf, siehe ausTopf
       const gemSonder = round2(sonderZahlungen.reduce(function (t, z) {
         return m.start && m.end && z.iso >= m.start && z.iso <= m.end ? t + z.amount : t;
       }, 0));
       const ruecklageFix = round2(b.ruecklage - b.sonderTopf);
-      const ausTopf = round2(nichtMonatlich + b.sonderTopf + ruecklageFix + b.gemTopf + gemSonder);
+      const ausTopf = round2(nichtMonatlich + b.sonderTopf + ruecklageFix + b.gemTopf + gemSonder + b.reise);
       const rk = rkMonths[m.month] || { einzahlung: 0, entnahme: 0 };
       const rkNetto = round2(rk.einzahlung - rk.entnahme); // Erstattung und Abbuchung laufen nur durch, wie Dashboard Zeile 78
       const veraenderung = round2(bilanz + (m.zusatz || 0) + (m.entnahmen || 0) - (m.extra || 0) - ausTopf + (m.ausgleich || 0) + rkNetto);
@@ -1183,7 +1187,7 @@ function buildPlanResponse() {
           netto: m.netto, stand: m.topf, split: m.month === nowKey ? split : null },
         giro: { bilanz: bilanz, zusatz: m.zusatz || 0, entnahmen: m.entnahmen || 0, extra: m.extra || 0,
           ausTopf: { summe: ausTopf, fixkosten: nichtMonatlich, sonder: round2(b.sonderTopf), ruecklage: ruecklageFix,
-            gemeinsam: round2(b.gemTopf), sonderzahlungen: gemSonder },
+            gemeinsam: round2(b.gemTopf), sonderzahlungen: gemSonder, reisen: round2(b.reise) },
           ausgleich: m.ausgleich || 0, reisekosten: rkNetto, veraenderung: veraenderung,
           kontoVor: m.kontoVor, kontoRechnerisch: kontoRechnerisch, kontoNach: m.kontoNach,
           abweichung: kontoRechnerisch !== null && m.kontoNach !== null ? round2(m.kontoNach - kontoRechnerisch) : null }
