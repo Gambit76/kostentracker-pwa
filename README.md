@@ -4,7 +4,11 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.37 (App) / 3.32 (Backend) – Dezember 2026
+## 🆕 Version 3.38 (App) – Dezember 2026
+- **Netto im Topf** zählt die geparkten beruflichen Reisekosten nicht mehr mit, wie im Dashboard Finanzplan. Im Topf-Stand bleiben sie als eigene Zeile sichtbar.
+- Hinweis am Topf-Stand, solange die Sparrate schon eingerechnet, aber noch nicht abgebucht ist. Kein Backend-Update nötig.
+
+## Version 3.37 (App) / 3.32 (Backend) – Dezember 2026
 - **Reisen zählen nicht mehr in die Monatsbilanz**, weil sie aus dem Topf bezahlt werden. Sie stehen als Info unter der Bilanz und beim Girokonto unter „Aus dem Topf bezahlt“. „Veränderung Girokonto“ bleibt gleich.
 - Die App rechnet auch mit Backend v3.31 richtig, neu bereitstellen ist nicht eilig.
 

@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.38: „Netto im Topf“ ohne die geparkten beruflichen Reisekosten, wie „Dashboard Finanzplan“ Zeile 61. Hinweis am
+ *   Topf-Stand, solange die Sparrate schon eingerechnet, aber noch nicht abgebucht ist (vor dem 1.). Kein Backend-Update nötig.
  * Neu in v3.37: Reisen kommen aus dem Topf und zählen in der Finanzplan-Karte nicht mehr in die Monatsbilanz. Sie stehen als
  *   Info darunter und beim Girokonto unter „Aus dem Topf bezahlt“; „Veränderung Girokonto“ bleibt gleich. Kein Backend-Update nötig.
  * Neu in v3.36: Haken „💳 Kreditkarte“ bei allen Typen (Spalten L/M im Sheet). Der Kauf steht sofort mit Kaufdatum im Verlauf,
@@ -87,7 +89,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.37';
+const APP_VERSION = '3.38';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1716,7 +1718,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!m) {
       monthBody = '<div class="muted-note" style="text-align:left;">Für diesen Monat stehen noch keine Werte im Finanzplan.</div>';
     } else {
-      const ok = m.netto >= 0;
       const wd = (planData.withdrawals || []).filter(w => (w.month || w.iso.slice(0, 7)) === summaryMonth);
       const wdList = wd.length
         ? `<div class="close-list">${wd.map(w => `<div><span>${escapeHtml(w.date)} · ${escapeHtml(w.purpose || 'Entnahme')}${w.planned ? '' : ' · ungeplant'}</span><span>${fmtEur(w.amount)}</span></div>`).join('')}</div>`
@@ -1724,6 +1725,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const persCls = !t.sonstige ? '' : (m.sonstige <= t.sonstige ? 'target-ok' : (t.sonstigeMax && m.sonstige <= t.sonstigeMax ? '' : 'target-bad'));
       const st = tripsOutOfBalance(m.stmt);
       const rk = st && st.topf.reisekosten; // geparkte Firmenerstattung, ab Backend v3.30
+      // Netto wie „Dashboard Finanzplan“ Zeile 61: Sparrate + Extra-Einzahlungen − Entnahmen, geparkte Reisekosten laufen nur durch
+      const nettoTopf = st
+        ? Math.round((st.topf.sparrate + st.topf.extra - st.topf.entnahmen - (rk ? rk.einzahlung - rk.entnahme : 0)) * 100) / 100
+        : m.netto;
+      const ok = nettoTopf >= 0;
+      const now = new Date();
+      const sparrateOffen = st && st.topf.sparrate > 0 && now < new Date(Number(summaryMonth.slice(0, 4)), Number(summaryMonth.slice(5, 7)) - 1, 1);
       const pct = (v) => (st && st.einnahmen.summe) ? `<span class="pct">${(v / st.einnahmen.summe * 100).toFixed(1).replace('.', ',')} %</span>` : '';
       const line = (label, val, o = {}) => {
         if (o.hideZero && !val) return '';
@@ -1798,8 +1806,9 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('davon Sonderzahlung', st.topf.sonderzahlung, { sub: 1, hideZero: 1 })}
           ${rk ? line('davon berufliche Reisekosten', rk.entnahme, { sub: 1, hideZero: 1 }) : ''}
           ${wdList}
-          ${line('Netto im Topf <span class="plan-status ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'stabil' : 'schrumpft') + '</span>', st.topf.netto, { total: 1, signed: 1 })}
+          ${line('Netto im Topf' + (rk && (rk.einzahlung || rk.entnahme) ? ' <span class="muted-note">(ohne berufliche Reisekosten)</span>' : '') + ' <span class="plan-status ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'stabil' : 'schrumpft') + '</span>', nettoTopf, { total: 1, signed: 1 })}
           ${line('Topf-Stand Monatsende', st.topf.stand, { key: 1 })}
+          ${sparrateOffen ? `<div class="muted-note" style="text-align:left;">enthält schon die Sparrate, Abbuchung erst am 01.${summaryMonth.slice(5, 7)}.</div>` : ''}
           ${st.topf.split ? `${line('davon Reisen', st.topf.split.reise, { sub: 1 })}${line('davon Anschaffungen', st.topf.split.ansch, { sub: 1 })}${line('davon Rücklage', st.topf.split.ruecklage, { sub: 1 })}` : ''}
           ${rk ? line('davon berufliche Reisekosten (geparkt)', rk.stand, { sub: 1, hideZero: 1 }) : ''}
         </div>
