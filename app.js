@@ -1,6 +1,8 @@
 /**
  * Kostentracker PWA - Client Logic
  *
+ * Neu in v3.39: Die Sparrate zählt im Topf erst, wenn sie im Finanzplan (Blatt Monate) eingetragen ist, vorher steht dort 0.
+ *   Der Hinweis aus v3.38 „enthält schon die Sparrate“ entfällt. Kein Backend-Update nötig.
  * Neu in v3.38: „Netto im Topf“ ohne die geparkten beruflichen Reisekosten, wie „Dashboard Finanzplan“ Zeile 61. Hinweis am
  *   Topf-Stand, solange die Sparrate schon eingerechnet, aber noch nicht abgebucht ist (vor dem 1.). Kein Backend-Update nötig.
  * Neu in v3.37: Reisen kommen aus dem Topf und zählen in der Finanzplan-Karte nicht mehr in die Monatsbilanz. Sie stehen als
@@ -89,7 +91,7 @@
 
 // Einzige Stelle für die App-Version in app.js. Bei jeder Änderung auch CACHE_NAME in sw.js
 // und ?v= am app.js-Script-Tag in index.html/tracker.html hochzählen.
-const APP_VERSION = '3.38';
+const APP_VERSION = '3.39';
 
 document.addEventListener('DOMContentLoaded', () => {
   { const v = document.getElementById('app-version'); if (v) v.textContent = APP_VERSION; }
@@ -1726,12 +1728,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const st = tripsOutOfBalance(m.stmt);
       const rk = st && st.topf.reisekosten; // geparkte Firmenerstattung, ab Backend v3.30
       // Netto wie „Dashboard Finanzplan“ Zeile 61: Sparrate + Extra-Einzahlungen − Entnahmen, geparkte Reisekosten laufen nur durch
+      const sparrateIst = m.hasSparrate ? m.sparrate : 0; // erst ab Eintrag im Blatt Monate, sonst wäre der Topf höher als das Tagesgeld
       const nettoTopf = st
-        ? Math.round((st.topf.sparrate + st.topf.extra - st.topf.entnahmen - (rk ? rk.einzahlung - rk.entnahme : 0)) * 100) / 100
+        ? Math.round((sparrateIst + st.topf.extra - st.topf.entnahmen - (rk ? rk.einzahlung - rk.entnahme : 0)) * 100) / 100
         : m.netto;
       const ok = nettoTopf >= 0;
-      const now = new Date();
-      const sparrateOffen = st && st.topf.sparrate > 0 && now < new Date(Number(summaryMonth.slice(0, 4)), Number(summaryMonth.slice(5, 7)) - 1, 1);
       const pct = (v) => (st && st.einnahmen.summe) ? `<span class="pct">${(v / st.einnahmen.summe * 100).toFixed(1).replace('.', ',')} %</span>` : '';
       const line = (label, val, o = {}) => {
         if (o.hideZero && !val) return '';
@@ -1759,7 +1760,7 @@ document.addEventListener('DOMContentLoaded', () => {
           ${line('davon Versicherung', st.fix.versicherung, { sub: 1, hideZero: 1 })}
           ${line('davon Abos', st.fix.abos, { sub: 1, hideZero: 1 })}
           ${line('davon Sonstiges', st.fix.sonstiges, { sub: 1, hideZero: 1 })}
-          ${line('Sparen Tagesgeld (Topf)', st.fix.sparTopf, { pct: 1 })}
+          ${line('Sparen Tagesgeld (Topf)' + (m.hasSparrate ? '' : ' <span class="muted-note">(geplant)</span>'), st.fix.sparTopf, { pct: 1 })}
           ${line('Sparen ETF', st.fix.etf, { pct: 1 })}
           ${line('Summe Feste Kosten &amp; Sparen', st.fix.summe, { total: 1 })}
           ${line('Frei verfügbar', st.fix.frei, { key: 1, signed: 1 })}
@@ -1797,7 +1798,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div class="plan-section">
           <h4>Topf-Bewegungen</h4>
-          ${line('＋ Zufluss Sparrate', st.topf.sparrate)}
+          ${line('＋ Zufluss Sparrate' + (m.hasSparrate ? '' : ' <span class="muted-note">(noch nicht eingetragen)</span>'), sparrateIst)}
           ${line('＋ Extra-Einzahlungen' + (st.topf.herkunft ? ` <span class="muted-note">(${escapeHtml(st.topf.herkunft)})</span>` : ''), st.topf.extra, { hideZero: 1 })}
           ${rk ? line('davon berufliche Reisekosten', rk.einzahlung, { sub: 1, hideZero: 1 }) : ''}
           ${line('− Entnahmen gesamt' + (st.topf.ungeplant ? ` <span class="target-bad" style="font-size:0.75rem;">(davon ungeplant ${fmtEur(st.topf.ungeplant)})</span>` : ''), st.topf.entnahmen)}
@@ -1808,7 +1809,6 @@ document.addEventListener('DOMContentLoaded', () => {
           ${wdList}
           ${line('Netto im Topf' + (rk && (rk.einzahlung || rk.entnahme) ? ' <span class="muted-note">(ohne berufliche Reisekosten)</span>' : '') + ' <span class="plan-status ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'stabil' : 'schrumpft') + '</span>', nettoTopf, { total: 1, signed: 1 })}
           ${line('Topf-Stand Monatsende', st.topf.stand, { key: 1 })}
-          ${sparrateOffen ? `<div class="muted-note" style="text-align:left;">enthält schon die Sparrate, Abbuchung erst am 01.${summaryMonth.slice(5, 7)}.</div>` : ''}
           ${st.topf.split ? `${line('davon Reisen', st.topf.split.reise, { sub: 1 })}${line('davon Anschaffungen', st.topf.split.ansch, { sub: 1 })}${line('davon Rücklage', st.topf.split.ruecklage, { sub: 1 })}` : ''}
           ${rk ? line('davon berufliche Reisekosten (geparkt)', rk.stand, { sub: 1, hideZero: 1 }) : ''}
         </div>

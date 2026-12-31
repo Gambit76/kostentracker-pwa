@@ -4,7 +4,11 @@ Eine minimalistische, blitzschnelle Progressive Web App (PWA) zur Erfassung von 
 
 ---
 
-## 🆕 Version 3.38 (App) – Dezember 2026
+## 🆕 Version 3.39 (App) / 3.33 (Backend) – Dezember 2026
+- **Sparrate im Topf erst ab Eintrag:** Solange die Sparrate im Finanzplan (Blatt „Monate“) fehlt, steht im Topf-Block 0, damit der Topf-Stand zum Tagesgeld passt. Der Hinweis aus 3.38 entfällt.
+- Die App rechnet auch mit älterem Backend richtig, neu bereitstellen ist nicht eilig.
+
+## Version 3.38 (App) – Dezember 2026
 - **Netto im Topf** zählt die geparkten beruflichen Reisekosten nicht mehr mit, wie im Dashboard Finanzplan. Im Topf-Stand bleiben sie als eigene Zeile sichtbar.
 - Hinweis am Topf-Stand, solange die Sparrate schon eingerechnet, aber noch nicht abgebucht ist. Kein Backend-Update nötig.
 
